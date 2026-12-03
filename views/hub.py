@@ -29,9 +29,12 @@ def run(title: str, parts: list[Part], perm: Callable[[str], tuple[bool, bool]],
         return
     slugs = [p.slug for p in visible]
     state_key = f"hub_{key}"
-    if st.session_state.get(state_key) not in slugs:
-        qs = st.query_params.get("s")
-        st.session_state[state_key] = qs if qs in slugs else slugs[0]
+    qs = st.query_params.get("s")
+    fresh = state_key not in st.session_state        # دخول جديد للموديول (Streamlit يحذف حالة الشريط عند مغادرته)
+    if qs in slugs and (fresh or qs != st.session_state.get(f"{state_key}_qs")):
+        st.session_state[state_key] = qs              # رابط داخلي (?s=) يفتح القسم المطلوب مباشرة
+    elif st.session_state.get(state_key) not in slugs:
+        st.session_state[state_key] = slugs[0]
     by_slug = {p.slug: p for p in visible}
 
     theme.header(title, auth.client_name() if subtitle is None else subtitle)
@@ -42,6 +45,7 @@ def run(title: str, parts: list[Part], perm: Callable[[str], tuple[bool, bool]],
     current = by_slug[st.session_state[state_key]]
     if st.query_params.get("s") != current.slug:
         st.query_params["s"] = current.slug
+    st.session_state[f"{state_key}_qs"] = current.slug
     if current.module and not perm(current.module)[1]:
         st.info("لديك صلاحية العرض فقط في هذا القسم. أي محاولة تعديل ستُرفض وتُسجَّل.")
     with theme.sub_page():               # رأس الشاشة الأصلية يتحول لعنوان قسم مدمج بدل تكرار الشعار

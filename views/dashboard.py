@@ -1,11 +1,13 @@
 from datetime import date, datetime, timedelta
+import html
 import pandas as pd
 import plotly.express as px
 import streamlit as st
 
 from database.db import query
 from utils.export_ui import export_buttons, Section, FMT_QTY, FMT_MONEY, FMT_COST
-from utils import theme, auth, reports, treasury as treasury_mod
+from utils import theme, auth, reports, nav, treasury as treasury_mod
+from views import kpi
 from utils.costing import dish_costs, price_variance
 from utils.services import CHANNELS
 
@@ -98,6 +100,25 @@ def _expiry_panel(cid):
         st.info(f"📉 {len(dead)} صنف راكد (بلا استهلاك 90 يومًا فأكثر) بقيمة {dead['value'].sum():,.0f}. التفاصيل: مركز التقارير ← المخزون ← الأصناف الراكدة.")
 
 
+def _cost_bar(cid):
+    """شريط موحّد للأصناف الداخلة في وصفات بلا أي تكلفة، مع وصول مباشر لصفحات التسعير والاستيراد."""
+    cw = reports.cost_warnings(cid)
+    if cw.empty:
+        return
+    with st.container(key="sanad_costbar"):
+        st.markdown(f"**⚠️ {len(cw)} صنف داخل في الوصفات بلا تكلفة** — تكلفة الوجبات ومجمل الربح أقل من الحقيقة حتى تُسعَّر.")
+        chips = "".join(f'<span class="sanad-chip">{html.escape(str(n))}</span>' for n in cw["الصنف"].head(40))
+        more = f'<span class="sanad-chip more">+{len(cw) - 40}</span>' if len(cw) > 40 else ""
+        st.markdown(f'<div class="sanad-chips">{chips}{more}</div>', unsafe_allow_html=True)
+        c = st.columns(3)
+        with c[0]:
+            nav.link("purchases", "🧾 تسجيل فاتورة شراء (يحدد التكلفة)")
+        with c[1]:
+            nav.link("admin", "📥 استيراد الأسعار والأرصدة الافتتاحية", s="import")
+        with c[2]:
+            nav.link("production", "🍳 مراجعة الوصفات وتكلفة الوجبات")
+
+
 def _overview(period):
     """نظرة المدير العام: كل المطاعم مجمّعة ثم كل مطعم على حدة (مع رصيد الخزينة والبنك)."""
     theme.header("نظرة عامة على كل المطاعم", period)
@@ -115,14 +136,14 @@ def _overview(period):
     df = pd.DataFrame(rows)
 
     st.subheader("الإجمالي لكل المطاعم")
-    t = st.columns(7)
-    t[0].metric("المبيعات", f"{df['revenue'].sum():,.0f}")
-    t[1].metric("تكلفة البضاعة", f"{df['cogs'].sum():,.0f}")
-    t[2].metric("مجمل الربح", f"{df['gross'].sum():,.0f}")
-    t[3].metric("المصروفات والهدر", f"{(df['opex'] + df['waste']).sum():,.0f}")
-    t[4].metric("صافي الربح", f"{df['net'].sum():,.0f}")
-    t[5].metric("💵 الرصيد النقدي", f"{df['cash'].sum():,.0f}")
-    t[6].metric("🏦 رصيد البنك", f"{df['bank'].sum():,.0f}")
+    st.caption("اضغط أي بطاقة لعرض توزيعها على المطاعم.")
+    df["opex_waste"] = df["opex"] + df["waste"]
+    t = theme.grid(7)
+    for i, (col, lbl, tone) in enumerate([("revenue", "المبيعات", "gold"), ("cogs", "تكلفة البضاعة", "info"), ("gross", "مجمل الربح", None),
+                                         ("opex_waste", "المصروفات والهدر", "down"), ("net", "صافي الربح", None),
+                                         ("cash", "💵 الرصيد النقدي", None), ("bank", "🏦 رصيد البنك", None)]):
+        v = float(df[col].sum())
+        kpi.card(t[i], f"ov_{col}", lbl, f"{v:,.0f}", tone=tone or kpi.tone_of(v), on_open=kpi.by_restaurant_detail, args=(df, col, lbl))
 
     long = df.melt(id_vars="المطعم", value_vars=["revenue", "gross", "net"], var_name="البند", value_name="القيمة")
     long["البند"] = long["البند"].map({"revenue": "المبيعات", "gross": "مجمل الربح", "net": "صافي الربح"})
@@ -143,7 +164,7 @@ def _overview(period):
             k[5].metric("مستحق للموردين", f"{r['payables']:,.0f}")
             if r["cash"] < 0 or r["bank"] < 0:
                 st.warning("رصيد سالب: راجع الرصيد الافتتاحي أو القيود.")
-    _tbl1 = df.drop(columns=["alerts", "exp"]).rename(columns={
+    _tbl1 = df.drop(columns=["alerts", "exp", "opex_waste"]).rename(columns={
         "revenue": "المبيعات", "cogs": "تكلفة البضاعة", "gross": "مجمل الربح", "opex": "المصروفات", "waste": "الهدر",
         "net": "صافي الربح", "cash": "النقدية", "bank": "البنك", "stock_value": "قيمة المخزون", "payables": "مستحق للموردين"})
     st.dataframe(_tbl1.round(0), use_container_width=True, hide_index=True)
@@ -160,24 +181,30 @@ def render():
     start = _start_of(period)
     m = reports.client_summary(cid, start)
 
-    a = st.columns(5)
-    a[0].metric("إجمالي المبيعات", f"{m['revenue']:,.0f}")
-    a[1].metric("تكلفة البضاعة المباعة", f"{m['cogs']:,.0f}")
-    a[2].metric("مجمل الربح", f"{m['gross']:,.0f}", f"{m['gross'] / m['revenue'] * 100:.1f}%" if m["revenue"] else None)
-    a[3].metric("المصروفات والهدر", f"{m['opex'] + m['waste']:,.0f}")
-    a[4].metric("صافي الربح", f"{m['net']:,.0f}", f"{m['net'] / m['revenue'] * 100:.1f}%" if m["revenue"] else None)
-    b = st.columns(4)
-    b[0].metric("💵 الرصيد النقدي (الخزينة)", f"{m['cash']:,.2f}")
-    b[1].metric("🏦 رصيد البنك", f"{m['bank']:,.2f}")
-    b[2].metric("قيمة المخزون", f"{m['stock_value']:,.0f}")
-    b[3].metric("مستحق للموردين", f"{m['payables']:,.0f}")
+    pct = lambda v: f"{v / m['revenue'] * 100:.1f}%" if m["revenue"] else None          # noqa: E731
+    st.caption("🔍 اضغط أي بطاقة لفتح تفاصيلها (الوجبات، الحركات، الفواتير...) دون مغادرة اللوحة.")
+    a = theme.grid(5)
+    kpi.card(a[0], "revenue", "إجمالي المبيعات", f"{m['revenue']:,.0f}", tone="gold", on_open=kpi.sales_detail, args=(cid, start))
+    kpi.card(a[1], "cogs", "تكلفة البضاعة المباعة", f"{m['cogs']:,.0f}", pct(m["cogs"]), tone="info", on_open=kpi.cogs_detail,
+             args=(cid, start), cost=True)
+    kpi.card(a[2], "gross", "مجمل الربح", f"{m['gross']:,.0f}", pct(m["gross"]), tone=kpi.tone_of(m["gross"]), on_open=kpi.gross_detail,
+             args=(cid, start))
+    kpi.card(a[3], "opex", "المصروفات والهدر", f"{m['opex'] + m['waste']:,.0f}", pct(m["opex"] + m["waste"]), tone="down",
+             on_open=kpi.opex_detail, args=(cid, start), cost=True)
+    kpi.card(a[4], "net", "صافي الربح", f"{m['net']:,.0f}", pct(m["net"]), tone=kpi.tone_of(m["net"]), on_open=kpi.net_detail,
+             args=(cid, start))
+    b = theme.grid(4)
+    kpi.card(b[0], "cash", "💵 النقدية (الخزينة)", f"{m['cash']:,.2f}", tone=kpi.tone_of(m["cash"]) if m["cash"] < 0 else "gold",
+             on_open=kpi.account_detail, args=(cid, start, "cash"))
+    kpi.card(b[1], "bank", "🏦 رصيد البنك", f"{m['bank']:,.2f}", tone=kpi.tone_of(m["bank"]) if m["bank"] < 0 else "gold",
+             on_open=kpi.account_detail, args=(cid, start, "bank"))
+    kpi.card(b[2], "stock", "قيمة المخزون", f"{m['stock_value']:,.0f}", tone="info", on_open=kpi.stock_detail, args=(cid,))
+    kpi.card(b[3], "payables", "مستحق للموردين", f"{m['payables']:,.0f}", tone="down" if m["payables"] > 0 else "gold",
+             on_open=kpi.payables_detail, args=(cid,))
     if m["cash"] < 0 or m["bank"] < 0:
         st.warning("رصيد سالب في الخزينة أو البنك. راجع الرصيد الافتتاحي والقيود من صفحة «الخزينة والبنك».")
 
-    cw = reports.cost_warnings(cid)
-    if not cw.empty:
-        st.warning("⚠️ أصناف داخلة في وصفات بدون أي تكلفة (تكلفة الوجبات أقل من الحقيقة): " + "، ".join(cw["الصنف"]) +
-                   ". سجّل لها فاتورة شراء.")
+    _cost_bar(cid)
 
     _live_panel(cid)
     _expiry_panel(cid)

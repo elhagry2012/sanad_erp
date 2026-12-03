@@ -2,6 +2,7 @@ from datetime import date, timedelta
 import plotly.express as px
 import streamlit as st
 
+from database.db import query
 from utils.export_ui import export_buttons, Section, FMT_QTY, FMT_MONEY, FMT_COST
 from utils import theme, auth, treasury
 
@@ -47,6 +48,37 @@ def _account_tab(cid, user, account):
             try:
                 treasury.delete_manual(int(tid), user, cid)
                 st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+
+
+def _manual_editor(cid, user):
+    """تعديل القيود اليدوية مباشرة (التاريخ، المبلغ، البيان). القيود المرتبطة بمستند تُعدَّل من مستندها."""
+    from datetime import datetime as _dt
+    with st.expander("✏️ تعديل القيود اليدوية", expanded=False):
+        df = query("""SELECT id, tx_date, COALESCE(account,'cash') AS account, direction, category, amount, description
+                      FROM treasury_transactions WHERE client_id=? AND source_type='manual' ORDER BY tx_date DESC, id DESC LIMIT 300""", (cid,))
+        if df.empty:
+            st.caption("لا توجد قيود يدوية.")
+            return
+        df["tx_date"] = df["tx_date"].map(lambda v: _dt.strptime(str(v)[:10], "%Y-%m-%d").date())
+        df["account"] = df["account"].map(treasury.ACCOUNT_AR)
+        df["direction"] = df["direction"].map({"in": "وارد", "out": "منصرف"})
+        st.caption("عدّل التاريخ أو المبلغ أو البيان ثم احفظ. الفترات المقفلة لا تُعدَّل، وكل تعديل يُسجَّل بالقيمة القديمة والجديدة.")
+        ed = st.data_editor(df, hide_index=True, use_container_width=True, key="ed_manual_tx",
+                            disabled=["id", "account", "direction", "category"],
+                            column_config={"id": "رقم", "tx_date": st.column_config.DateColumn("التاريخ", format="YYYY-MM-DD"),
+                                           "account": "الحساب", "direction": "النوع", "category": "البند",
+                                           "amount": st.column_config.NumberColumn("المبلغ", min_value=0.01, format="%.2f"),
+                                           "description": "البيان"})
+        if st.button("💾 حفظ تعديلات القيود", key="sv_manual_tx", type="primary"):
+            n = 0
+            try:
+                for (_, o), (_, r) in zip(df.iterrows(), ed.iterrows()):
+                    if (o["tx_date"], o["amount"], o["description"]) != (r["tx_date"], r["amount"], r["description"]):
+                        n += treasury.update_manual(int(o["id"]), user, cid, str(r["tx_date"])[:10], float(r["amount"]),
+                                                    r["description"] if isinstance(r["description"], str) else "")
+                st.success(f"تم حفظ {n} تعديل.") if n else st.info("لا توجد تعديلات.")
             except ValueError as e:
                 st.error(str(e))
 
@@ -99,6 +131,7 @@ def render():
                 except ValueError as e:
                     st.error(str(e))
         st.caption("المبيعات والمشتريات والمصروفات تصل تلقائيًا من شاشاتها حسب طريقة الدفع، ولا تحتاج قيدًا يدويًا.")
+        _manual_editor(cid, user)
 
     with t5:
         if not auth.is_admin():

@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parent.parent
 LOGO = ROOT / "assets" / "logo.png"
 
 # ألوان الهوية: الفحمي الداكن والذهبي (Dark Charcoal & Gold). الأسماء القديمة (NAVY...) باقية للتوافق مع الشاشات.
-CHARCOAL = "#121417"
-CHARCOAL_2 = "#181B20"
-CHARCOAL_3 = "#1F242C"
+CHARCOAL = "#0F1115"
+CHARCOAL_2 = "#171A21"
+CHARCOAL_3 = "#1F242E"
 GOLD = "#D4AF37"
-GOLD_LIGHT = "#E5C158"
+GOLD_LIGHT = "#F0C84B"
 GREEN = "#0F9D75"
 GREEN_DARK = "#016A4C"
 SAND = "#F1ECE1"
@@ -32,13 +32,15 @@ CHART_COLORS = [CHARCOAL_3, GREEN, GOLD, GREEN_DARK, "#5B6B8C", "#E3CD94"]
 
 PALETTES = {
     # الوضع الافتراضي: فحمي داكن متدرج + لمسات ذهبية، تباين عالٍ للنصوص (AA فأعلى على كل الأسطح)
-    "dark": {"bg": CHARCOAL, "bg2": CHARCOAL_2, "surface": CHARCOAL_2, "surface2": CHARCOAL_3, "raised": "#262C36",
-             "border": "#2E3540", "edge": "#FFFFFF0F", "text": "#EDE9E0", "muted": "#ABA79C", "heading": "#F7F3EA",
+    "dark": {"bg": CHARCOAL, "bg2": "#13161C", "surface": CHARCOAL_2, "surface2": CHARCOAL_3, "raised": "#283040",
+             "border": "#2B313D", "edge": "#FFFFFF1A", "text": "#EDE9E0", "muted": "#ABA79C", "heading": "#F7F3EA",
              "accent": GOLD, "accent2": GOLD_LIGHT, "primary": GOLD, "primary_hover": GOLD_LIGHT, "on_primary": CHARCOAL,
              "danger": "#F26B5E", "positive": "#3DD68C", "info": "#5AA9F6", "sidebar": "#0D0F12", "sidebar2": CHARCOAL_2,
-             "sidebar_text": "#EDE9E0", "header": "#121417E6", "grid": "#2A303A",
-             "shadow": "0 1px 0 #FFFFFF0D inset, 0 2px 4px #00000059, 0 10px 28px #00000066",
-             "shadow_hi": "0 1px 0 #FFFFFF14 inset, 0 6px 12px #00000066, 0 18px 40px #00000080, 0 0 0 1px #D4AF3740",
+             "sidebar_text": "#EDE9E0", "header": "#0F1115E6", "grid": "#262C36",
+             # ظل متعدد الطبقات: حافة علوية مضيئة + حافة سفلية داكنة (bevel) + ظل تلامس + ظل ارتفاع + ظل بعيد ناعم
+             "shadow": "0 1px 0 #FFFFFF14 inset, 0 -1px 0 #00000099 inset, 0 1px 2px #000000A6, 0 8px 16px #00000073, 0 20px 40px #00000059",
+             "shadow_hi": "0 1px 0 #FFFFFF24 inset, 0 -1px 0 #00000099 inset, 0 2px 4px #000000A6, 0 14px 26px #00000080, "
+                          "0 30px 60px #00000066, 0 0 0 1px #D4AF3759",
              "chart": [GOLD_LIGHT, "#3DD68C", "#5AA9F6", "#2BB37F", "#A9B4C8", "#F0D78C", "#F26B5E", "#A78BFA"]},
     # الوضع الفاتح الاختياري: عاجي دافئ + ذهبي، بنفس الشريط الجانبي الفحمي
     "light": {"bg": "#F6F4EF", "bg2": "#FBFAF7", "surface": "#FFFFFF", "surface2": SAND, "raised": "#FFFFFF",
@@ -46,8 +48,8 @@ PALETTES = {
               "accent": "#A8841C", "accent2": GOLD, "primary": GOLD, "primary_hover": GOLD_LIGHT, "on_primary": CHARCOAL,
               "danger": RED, "positive": "#0F7A55", "info": "#1D6FC2", "sidebar": CHARCOAL, "sidebar2": CHARCOAL_3,
               "sidebar_text": "#EDE9E0", "header": "#F6F4EFE6", "grid": "#ECE6D8",
-              "shadow": "0 1px 0 #FFFFFF inset, 0 1px 2px #1214171A, 0 8px 22px #12141714",
-              "shadow_hi": "0 1px 0 #FFFFFF inset, 0 4px 10px #12141726, 0 16px 34px #1214171F, 0 0 0 1px #D4AF3766",
+              "shadow": "0 1px 0 #FFFFFF inset, 0 -1px 0 #1214170F inset, 0 1px 2px #1214171F, 0 8px 18px #1214171A, 0 18px 36px #12141712",
+              "shadow_hi": "0 1px 0 #FFFFFF inset, 0 4px 10px #12141726, 0 18px 38px #12141724, 0 0 0 1px #D4AF3780",
               "chart": CHART_COLORS},
 }
 DEFAULT_APPEARANCE = "dark"
@@ -136,7 +138,7 @@ _PWA_JS = """<script>
   function add(tag, attrs) { var e = d.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); d.head.appendChild(e); }
   add("link", {rel: "manifest", href: base + "manifest.json?v=__V__"});
   add("link", {rel: "apple-touch-icon", href: base + "apple-touch-icon.png?v=__V__"});
-  add("meta", {name: "theme-color", content: "#121417"});
+  add("meta", {name: "theme-color", content: "#0F1115"});
   add("meta", {name: "mobile-web-app-capable", content: "yes"});
   add("meta", {name: "apple-mobile-web-app-capable", content: "yes"});
   add("meta", {name: "apple-mobile-web-app-status-bar-style", content: "black-translucent"});
@@ -282,6 +284,7 @@ def _css(p: dict, rtl: bool, dark: bool) -> str:
     div[data-testid="stMetricValue"] {{ color: {p['heading']}; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 0;
         font-size: clamp(1.05rem, 15cqi, 1.9rem) !important; }}
     div[data-testid="stMetricValue"] * {{ font-weight: 800 !important; overflow: visible !important; text-overflow: clip !important; }}
+    div[data-testid="stMetricLabel"] {{ height: auto !important; min-height: 0 !important; overflow: visible !important; max-width: 100%; }}
     div[data-testid="stMetricLabel"] * {{ color: {p['muted']} !important; font-weight: 700 !important; white-space: normal !important;
         overflow: visible !important; text-overflow: clip !important; line-height: 1.35; }}
     [data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]), [data-testid="stForm"] {{
@@ -361,6 +364,49 @@ def _css(p: dict, rtl: bool, dark: bool) -> str:
         background: {gold_btn} !important; box-shadow: 0 1px 0 #FFFFFF73 inset, 0 3px 0 #8A6A12, 0 6px 14px #00000059 !important; }}
     [class*="st-key-sanad_hubbar_"] button[data-testid$="Active"] *, [class*="st-key-sanad_hubbar_"] button[aria-checked="true"] * {{
         color: {CHARCOAL} !important; font-weight: 800 !important; }}
+
+    /* ---------- interactive KPI cards: the whole raised card is a button that opens its drill-down dialog ---------- */
+    [class*="st-key-kpi_"] {{ position: relative; border-radius: 18px; }}
+    [class*="st-key-kpi_"] [data-testid="stMetric"] {{ position: relative; min-height: 112px; padding: 16px 18px 14px;
+        border-radius: 18px; border: 1px solid {p['border']}; border-top-color: {p['edge']};
+        background: linear-gradient(155deg, {p['raised']} 0%, {p['surface']} 48%, {p['bg2']} 100%);
+        box-shadow: var(--sanad-shadow); transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease; }}
+    [class*="st-key-kpi_"] [data-testid="stMetric"]::before {{ content: ""; position: absolute; inset-inline: 14px; top: 0; height: 3px;
+        border-radius: 0 0 4px 4px; background: linear-gradient(90deg, transparent, var(--tone), transparent); opacity: .95; }}
+    [class*="st-key-kpi_"] [data-testid="stMetric"]::after {{ content: "🔍"; position: absolute; top: 10px; inset-inline-end: 12px;
+        font-size: .85rem; opacity: .45; transition: opacity .2s ease; }}
+    [class*="st-key-kpi_"] [data-testid="stElementContainer"]:has(.stButton) {{ position: absolute !important; inset: 0; z-index: 3; margin: 0 !important; }}
+    [class*="st-key-kpi_"] .stButton, [class*="st-key-kpi_"] .stButton > button {{ width: 100% !important; height: 100% !important; }}
+    [class*="st-key-kpi_"] .stButton > button {{ opacity: 0 !important; cursor: pointer; min-height: 100% !important; }}
+    [class*="st-key-kpi_"]:hover [data-testid="stMetric"] {{ transform: translateY(-5px); box-shadow: var(--sanad-shadow-hi), 0 0 28px -6px var(--tone); }}
+    [class*="st-key-kpi_"]:hover [data-testid="stMetric"]::after {{ opacity: 1; }}
+    [class*="st-key-kpi_"]:active [data-testid="stMetric"] {{ transform: translateY(1px) scale(.99); box-shadow: var(--sanad-shadow); }}
+    [class*="st-key-kpi_"]:has(button:focus-visible) [data-testid="stMetric"] {{ outline: 3px solid {GOLD_LIGHT}; outline-offset: 2px; }}
+    [class*="st-key-kpi_"] div[data-testid="stMetric"] {{ border-inline-start: 4px solid var(--tone); }}
+    [class*="st-key-kpi_gold_"] {{ --tone: {GOLD}; }}
+    [class*="st-key-kpi_up_"] {{ --tone: {p['positive']}; }}
+    [class*="st-key-kpi_down_"] {{ --tone: {p['danger']}; }}
+    [class*="st-key-kpi_info_"] {{ --tone: {p['info']}; }}
+
+    /* ---------- drill-down dialog: raised charcoal panel with a gold top edge ---------- */
+    div[role="dialog"]:has([data-testid="stDialogContent"]), [data-testid="stDialog"] div[role="dialog"] {{
+        background: linear-gradient(180deg, {p['surface2']} 0%, {p['surface']} 100%) !important; border: 1px solid {p['border']} !important;
+        border-top: 3px solid {GOLD} !important; border-radius: 18px !important; box-shadow: 0 30px 80px #000000B3 !important; }}
+    [data-testid="stDialog"] h2, div[role="dialog"] h2 {{ color: {GOLD_LIGHT if dark else p['heading']} !important; }}
+
+    /* ---------- no-cost items bar: amber glass panel with chips and direct links ---------- */
+    .st-key-sanad_costbar {{ padding: 12px 16px; border-radius: 16px; border: 1px solid {GOLD_LIGHT}55; border-inline-start: 5px solid {GOLD_LIGHT};
+        background: linear-gradient(135deg, {GOLD_LIGHT}{'1F' if dark else '26'}, {p['surface']} 70%); box-shadow: var(--sanad-shadow); }}
+    .sanad-chips {{ display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 4px; }}
+    .sanad-chip {{ display: inline-block; padding: 3px 11px; border-radius: 999px; font-weight: 800; font-size: .85rem;
+        background: {GOLD_LIGHT}{'24' if dark else '33'}; border: 1px solid {GOLD_LIGHT}66; color: {p['heading']};
+        box-shadow: 0 1px 0 {p['edge']} inset, 0 2px 4px #00000040; }}
+    .sanad-chip.more {{ background: {p['surface2']}; }}
+    [data-testid="stPageLink"] a {{ border-radius: 10px; padding: 6px 12px; border: 1px solid {GOLD}66;
+        background: linear-gradient(180deg, {p['raised']}, {p['surface2']}); box-shadow: 0 1px 0 {p['edge']} inset, 0 3px 8px #00000052;
+        transition: transform .12s ease; }}
+    [data-testid="stPageLink"] a:hover {{ transform: translateY(-1px); border-color: {GOLD}; }}
+    [data-testid="stPageLink"] a * {{ color: {GOLD_LIGHT if dark else p['heading']} !important; font-weight: 800; }}
     @media (prefers-reduced-motion: reduce) {{ * {{ transition: none !important; animation: none !important; }} }}
 
     /* top bar: theme + language toggles, fixed in the app header on every page */

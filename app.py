@@ -50,7 +50,7 @@ from views import (dashboard, purchases, inventory, warehouses, treasury, produc
                    reports_center, notifications, admin_controls, hub)
 from views import backup as backup_view
 from views.hub import Part
-from utils import backup
+from utils import backup, nav
 
 st.logo(str(theme.LOGO), size="large")
 access = security.get_access(user["username"]) or {"admin": False, "all_modules": False, "modules": {}, "explicit": {},
@@ -115,7 +115,7 @@ CATALOG = [
     ("التحليل والتقارير", "التقارير والتحليل", "🗂️", "reports", None, ANALYSIS_PARTS, None),
     ("الإعداد", "العملاء (المطاعم)", "🏪", "clients", clients.render, None, "clients"),
 ]
-sections, module_of = {}, {}
+sections, module_of, pages = {}, {}, {}
 for section, title, icon, path, fn, parts, key in CATALOG:
     if parts is not None:
         if not any(perm(p.module)[0] for p in parts):
@@ -125,8 +125,8 @@ for section, title, icon, path, fn, parts, key in CATALOG:
         continue
     else:
         module_of[path] = key
-    sections.setdefault(i18n.t(section), []).append(
-        st.Page(fn, title=i18n.t(title), icon=icon, url_path=path, default=(path == "dashboard")))
+    pages[path] = st.Page(fn, title=i18n.t(title), icon=icon, url_path=path, default=(path == "dashboard"))
+    sections.setdefault(i18n.t(section), []).append(pages[path])
 if not sections:
     st.warning("لا توجد وحدات متاحة لحسابك. تواصل مع المدير العام.")
 ACCOUNT_PARTS = [Part("inbox", "🔔 الإشعارات وطلبات التعديل", notifications.render, None),
@@ -141,8 +141,10 @@ if auth.is_admin():
                    Part("backup", "💾 النسخ الاحتياطي والاستعادة", backup_view.render, None),
                    Part("import", "📥 استيراد البيانات", data_import.render, None),
                    Part("productivity", "📈 الإنتاجية والأمان", productivity.render, None)]
-    sections[i18n.t("المدير العام")] = [st.Page(_hub_page("admin", "لوحة الإدارة", ADMIN_PARTS, "المدير العام فقط"),
-                                                title=i18n.t("لوحة الإدارة"), icon="🛡️", url_path="admin")]
+    pages["admin"] = st.Page(_hub_page("admin", "لوحة الإدارة", ADMIN_PARTS, "المدير العام فقط"),
+                             title=i18n.t("لوحة الإدارة"), icon="🛡️", url_path="admin")
+    sections[i18n.t("المدير العام")] = [pages["admin"]]
+nav.register(pages)                             # روابط داخلية بين الشاشات (utils/nav.py) — صفحات هذا المستخدم فقط
 
 current = st.navigation(sections)
 mod = module_of.get(current.url_path)

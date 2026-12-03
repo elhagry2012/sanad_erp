@@ -28,7 +28,7 @@ SRC = ROOT / "pwa"
 LOGO = ROOT / "assets" / "logo.png"
 APP_STATIC = ROOT / "static"
 NAME, SHORT = "سند للأعمال", "سند"
-NAVY, WHITE = "#121417", "#FFFFFF"          # NAVY: لون شريط النظام (فحمي الهوية)
+NAVY, WHITE = "#0F1115", "#FFFFFF"          # NAVY: لون شريط النظام (فحمي الهوية)
 START, END = "<!-- sanad-pwa:start -->", "<!-- sanad-pwa:end -->"
 DESCRIPTION = "نظام سند للأعمال لإدارة المطاعم: المشتريات والمخزون بالدفعات والتصنيع والمبيعات والخزينة."
 

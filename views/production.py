@@ -151,7 +151,22 @@ def render():
             dc["نسبة التكلفة %"] = (dc["cost"] / dc["price"] * 100).round(1)
             _tbl15 = dc.rename(columns={"name": "الوجبة", "category": "التصنيف", "price": "السعر", "cost": "التكلفة",
                                             "missing_cost": "مكونات بلا تكلفة"}).drop(columns="dish_id")
-            st.dataframe(_tbl15.round(2), use_container_width=True, hide_index=True)
+            st.caption("💲 عدّل «السعر» مباشرة بجوار التكلفة والهامش ثم احفظ؛ يُعاد حساب الهامش ونسبة التكلفة فورًا.")
+            ed_p = st.data_editor(_tbl15.round(2).assign(dish_id=dc["dish_id"].values), hide_index=True, use_container_width=True,
+                                  key="ed_dish_prices", disabled=[c for c in _tbl15.columns if c != "السعر"] + ["dish_id"],
+                                  column_config={"dish_id": None, "السعر": st.column_config.NumberColumn("السعر", min_value=0.01, format="%.2f")})
+            if st.button("💾 حفظ أسعار البيع", key="sv_dish_prices", type="primary"):
+                base = query("SELECT id, name, category, price FROM dishes WHERE client_id=? ORDER BY name", (cid,))
+                new = base.copy()
+                new["price"] = new["id"].map(dict(zip(ed_p["dish_id"], ed_p["السعر"]))).fillna(new["price"])
+                try:
+                    k = services.apply_edits("dishes", base, new, user, cid)
+                    if k:
+                        st.success(f"تم تحديث {k} سعر.")
+                        st.rerun()
+                    st.info("لا توجد تعديلات.")
+                except ValueError as e:
+                    st.error(str(e))
             export_buttons(_tbl15, "تكلفة الوجبات وهامشها", "dish_costs", subtitle=auth.client_name(), formats={"السعر": FMT_MONEY, "التكلفة": FMT_MONEY, "الهامش": FMT_MONEY, "نسبة التكلفة %": "0.0"}, key="prod_dc")
             pick = st.selectbox("تفصيل مكونات وجبة", dc["name"])
             st.dataframe(query("""SELECT i.name AS "المكوّن", COALESCE(rl.entered_qty, rl.qty) AS "الكمية",

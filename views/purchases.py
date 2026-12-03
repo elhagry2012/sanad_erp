@@ -707,13 +707,14 @@ def render():
                     st.rerun()
                 except ValueError as e:
                     st.error(str(e))
-        df = query("SELECT id, name, barcode, unit, min_qty, track_expiry FROM items WHERE client_id=? AND is_semi=0 ORDER BY name", (cid,))
+        df = query("SELECT id, name, barcode, unit, min_qty, track_expiry, shelf_life_days FROM items WHERE client_id=? AND is_semi=0 ORDER BY name", (cid,))
         df["track_expiry"] = df["track_expiry"].fillna(0).astype(bool)
         if not df.empty:
             ed = st.data_editor(df, hide_index=True, use_container_width=True, key="ed_items",
                                 column_config={"id": None, "name": "الخامة", "barcode": st.column_config.TextColumn("الباركود", max_chars=64),
                                                "unit": "وحدة الاستهلاك", "min_qty": "حد إعادة الطلب",
-                                               "track_expiry": st.column_config.CheckboxColumn("يتتبع الصلاحية (التاريخ إلزامي عند الشراء)")})
+                                               "track_expiry": st.column_config.CheckboxColumn("يتتبع الصلاحية (التاريخ إلزامي عند الشراء)"),
+                                               "shelf_life_days": st.column_config.NumberColumn("مدة الصلاحية (يوم)", min_value=0, step=1)})
             if st.button("حفظ تعديلات الخامات"):
                 try:
                     k = services.apply_edits("items", df, ed, user, cid)

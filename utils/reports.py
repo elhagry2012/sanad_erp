@@ -391,9 +391,9 @@ def expiring_lots(cid, days=14) -> pd.DataFrame:
     return df
 
 
-def lots_df(cid, warehouse_id=None) -> pd.DataFrame:
-    """كل الدفعات ذات الرصيد (لشاشة الجرد وتقرير الصلاحية)."""
-    sql = """SELECT i.name AS "الصنف", i.unit AS "الوحدة", w.name AS "المخزن", l.qty_remaining AS "الرصيد", l.expiry_date AS "تاريخ الصلاحية",
+def lots_df(cid, warehouse_id=None, with_id=False) -> pd.DataFrame:
+    """كل الدفعات ذات الرصيد (لشاشة الجرد وتقرير الصلاحية). with_id: يضيف lot_id لشاشة تصحيح الصلاحية."""
+    sql = """SELECT l.id AS lot_id, i.name AS "الصنف", i.unit AS "الوحدة", w.name AS "المخزن", l.qty_remaining AS "الرصيد", l.expiry_date AS "تاريخ الصلاحية",
              l.received_date AS "تاريخ الاستلام", l.unit_cost AS "تكلفة الوحدة"
              FROM stock_lots l JOIN items i ON i.id=l.item_id JOIN warehouses w ON w.id=l.warehouse_id
              WHERE l.client_id=? AND l.qty_remaining>0.000000001"""
@@ -405,7 +405,7 @@ def lots_df(cid, warehouse_id=None) -> pd.DataFrame:
     if not df.empty:
         today = date.today()
         df["أيام للانتهاء"] = df["تاريخ الصلاحية"].map(lambda d: _days_until(d, today))
-    return df
+    return df if with_id else df.drop(columns="lot_id")
 
 
 def _days_until(value, today):

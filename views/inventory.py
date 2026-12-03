@@ -73,6 +73,38 @@ def _lots_tab(cid):
     st.dataframe(bd, use_container_width=True, hide_index=True)
     export_buttons(bd, "الرصيد المتبقي حسب تاريخ الصلاحية", "expiry_breakdown", subtitle=f"{auth.client_name()} — {pick} — {iname}",
                    formats={"الكمية المتبقية": FMT_QTY, "القيمة": FMT_MONEY}, totals=["القيمة"], key="lots_bd_exp")
+    _expiry_editor(cid, wid, iid)
+
+
+def _expiry_editor(cid, wid, iid):
+    """تصحيح تاريخ صلاحية الدفعات مباشرة من الجدول (لا يغيّر الكميات أو التكلفة؛ يغيّر ترتيب الصرف والتنبيهات فقط)."""
+    from datetime import datetime as _dt
+    from utils import services
+    with st.expander("✏️ تعديل تواريخ صلاحية الدفعات", expanded=False):
+        lt = reports.lots_df(cid, wid, with_id=True)
+        if iid:
+            lt = lt[lt["الصنف"] == query("SELECT name FROM items WHERE id=?", (iid,))["name"].iloc[0]]
+        if lt.empty:
+            st.caption("لا توجد دفعات بها رصيد.")
+            return
+        lt = lt[["lot_id", "الصنف", "المخزن", "الرصيد", "الوحدة", "تاريخ الاستلام", "تاريخ الصلاحية"]].reset_index(drop=True)
+        lt["تاريخ الصلاحية"] = lt["تاريخ الصلاحية"].map(lambda v: _dt.strptime(str(v)[:10], "%Y-%m-%d").date() if v else None)
+        st.caption("عدّل عمود «تاريخ الصلاحية» فقط ثم اضغط حفظ. كل تعديل يُسجَّل بالقيمة القديمة والجديدة.")
+        ed = st.data_editor(lt, hide_index=True, use_container_width=True, key=f"lot_exp_ed_{wid}_{iid}",
+                            disabled=["lot_id", "الصنف", "المخزن", "الرصيد", "الوحدة", "تاريخ الاستلام"],
+                            column_config={"lot_id": None, "الرصيد": st.column_config.NumberColumn(format="%.3f"),
+                                           "تاريخ الصلاحية": st.column_config.DateColumn(format="YYYY-MM-DD")})
+        if st.button("💾 حفظ تواريخ الصلاحية", key=f"lot_exp_save_{wid}_{iid}", type="primary"):
+            n = 0
+            try:
+                for (_, o), (_, r) in zip(lt.iterrows(), ed.iterrows()):
+                    if o["تاريخ الصلاحية"] != r["تاريخ الصلاحية"]:
+                        v = r["تاريخ الصلاحية"]
+                        n += services.update_lot_expiry(cid, int(o["lot_id"]), None if v is None or str(v) in ("NaT", "") else str(v)[:10],
+                                                        auth.username())
+                st.success(f"تم حفظ {n} تعديل.") if n else st.info("لا توجد تعديلات.")
+            except ValueError as e:                    # يشمل PermissionDenied (يرث ValueError)
+                st.error(str(e))
 
 
 def render():

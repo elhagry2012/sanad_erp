@@ -75,7 +75,7 @@ def add_client(name, cuisine, user, opening_cash=0.0, opening_bank=0.0):
 EDITABLE = {
     "clients": (["name", "cuisine"], "client", "clients"),
     "suppliers": (["name", "phone", "opening_balance"], "supplier", "purchases"),
-    "items": (["name", "barcode", "unit", "min_qty", "track_expiry"], "item", "purchases"),
+    "items": (["name", "barcode", "unit", "min_qty", "track_expiry", "shelf_life_days"], "item", "purchases"),
     "dishes": (["name", "category", "price"], "dish", "production"),
     "expenses": (["exp_date", "amount", "note"], "expense", "expenses"),
 }
@@ -115,6 +115,11 @@ def apply_edits(table, original: pd.DataFrame, edited: pd.DataFrame, user, clien
                         raise ValueError("تاريخ المصروف بصيغة YYYY-MM-DD.")
                     controls.check_open(c, client_id, o["exp_date"])
                     controls.check_open(c, client_id, diff.get("exp_date", o["exp_date"]))
+                if table == "items" and "shelf_life_days" in diff:
+                    v = diff["shelf_life_days"]
+                    if v is not None and (float(v) < 0 or float(v) != int(float(v))):
+                        raise ValueError("مدة الصلاحية عدد أيام صحيح (0 أو أكثر).")
+                    diff["shelf_life_days"] = None if v is None else int(float(v))
                 if table == "dishes" and "price" in diff and (diff["price"] is None or float(diff["price"]) <= 0):
                     raise ValueError("سعر البيع يجب أن يكون أكبر من صفر.")
                 if table == "items" and "unit" in diff:
@@ -559,6 +564,35 @@ def delete_sale(sale_id, user, client_id=None):
 
 
 # ======================= الهدر والتالف =======================
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+@guard("inventory")
+def update_lot_expiry(cid, lot_id, expiry, user) -> bool:
+    """تصحيح تاريخ صلاحية دفعة (خطأ إدخال عند الاستلام). لا يغيّر أي كمية أو تكلفة أو قيد؛ يغيّر فقط ترتيب الصرف (FEFO)
+    وتنبيهات الصلاحية من الآن، ويُسجَّل التغيير بالقيمتين القديمة والجديدة."""
+    new = None if expiry in (None, "") or (isinstance(expiry, float) and pd.isna(expiry)) else str(expiry)[:10]
+    if new is not None:
+        if not _DATE_RE.match(new):
+            raise ValueError("تاريخ الصلاحية بصيغة YYYY-MM-DD.")
+        try:
+            datetime.strptime(new, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError(f"تاريخ صلاحية غير صحيح: {new}")
+    with tx() as c:
+        row = c.execute("""SELECT l.client_id, l.expiry_date, i.name, COALESCE(i.track_expiry,0) FROM stock_lots l
+                           JOIN items i ON i.id=l.item_id WHERE l.id=?""", (int(lot_id),)).fetchone()
+        if not row or row[0] != cid:
+            raise ValueError("الدفعة غير موجودة في هذا المطعم.")
+        if new is None and row[3]:
+            raise ValueError(f"«{row[2]}» يتتبع الصلاحية؛ لا يمكن ترك تاريخ دفعته فارغًا.")
+        if (row[1] or None) == new:
+            return False
+        c.execute("UPDATE stock_lots SET expiry_date=? WHERE id=?", (new, int(lot_id)))
+        log(c, user, "update", "item", int(lot_id), f"تعديل صلاحية دفعة «{row[2]}»: {row[1] or '—'} ← {new or '—'}", None, cid)
+    return True
+
+
 @guard("waste")
 def record_waste(cid, day, item_id, qty, reason, user, warehouse_id=None, unit=None, allow_negative=False):
     """هدر خامة أو منتج نصف مصنع (بأي وحدة معرّفة). يخصم من المخزن المحدد (الافتراضي: مخزن التشغيل).

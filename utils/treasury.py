@@ -157,6 +157,35 @@ def delete_manual(tx_id, user, cid=None):
 
 
 @guard("treasury")
+def update_manual(tx_id, user, cid, day=None, amount=None, description=None):
+    """تعديل قيد يدوي (التاريخ/المبلغ/البيان) بدل حذفه وإعادة إدخاله. القيود المرتبطة بمستند تُعدَّل من مستندها.
+    تغيير المبلغ أو التاريخ يعيد حساب الرصيد، فيُفحص إقفال الفترة للتاريخين القديم والجديد ويُسجَّل الأثر كاملًا."""
+    with tx() as c:
+        row = c.execute("SELECT amount, source_type, client_id, tx_date, description FROM treasury_transactions WHERE id=?",
+                        (tx_id,)).fetchone()
+        if not row:
+            raise ValueError("الحركة غير موجودة.")
+        if row[2] != cid:
+            raise ValueError("الحركة تتبع مطعمًا آخر.")
+        if row[1] != "manual":
+            raise ValueError("الحركات المرتبطة بمستند (مبيعات/مشتريات/مصروف/تحويل) تُعدَّل من مستندها الأصلي.")
+        new_day = str(day or row[3])
+        new_amt = float(row[0] if amount is None else amount)
+        new_desc = row[4] if description is None else str(description).strip()
+        if new_amt <= 0:
+            raise ValueError("المبلغ يجب أن يكون أكبر من صفر.")
+        if (new_day, round(new_amt, 6), new_desc) == (row[3], round(float(row[0]), 6), row[4]):
+            return False
+        controls.check_open(c, cid, row[3])
+        controls.check_open(c, cid, new_day)
+        c.execute("UPDATE treasury_transactions SET tx_date=?, amount=?, description=? WHERE id=?", (new_day, new_amt, new_desc, tx_id))
+        log(c, user, "update", "treasury", tx_id,
+            f"تعديل قيد يدوي: التاريخ {row[3]}→{new_day}، المبلغ {float(row[0]):,.2f}→{new_amt:,.2f}، البيان «{row[4] or ''}»→«{new_desc or ''}»",
+            new_amt, cid)
+    return True
+
+
+@guard("treasury")
 def set_opening(cid, amount, user, account="cash"):
     """الرصيد الافتتاحي يغيّر كل الأرصدة التاريخية بأثر رجعي: للمدير العام فقط ويُسجَّل بالقيمة القديمة والجديدة."""
     _require_admin(user)
