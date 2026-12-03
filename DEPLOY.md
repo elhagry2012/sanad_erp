@@ -45,6 +45,17 @@ Keep the container port private; expose only the proxy.
 - **Its disk is not persistent**: a reboot/redeploy starts from an empty database. Take a backup ZIP before every
   redeploy and restore it after, or run the Docker image on a host with a persistent volume (`/data`) for production.
 
+## 5d. Admin sign-in, lockout and emergency reset
+- Admin username: `momar` (`admin` is accepted as an alias). Pick «— بدون مطعم (للمدير العام فقط) —» on the login screen.
+- The admin password is set **once**, when the account is created on an empty database: from `SANAD_ADMIN_PASSWORD`
+  if it is already in Secrets, otherwise a random one printed in the server log (`[SANAD] Initial admin password`).
+  Adding the secret later does not change an existing account.
+- 5 wrong passwords lock the account for 10 minutes (`SANAD_MAX_FAILED_LOGINS`, `SANAD_LOCKOUT_MINUTES`).
+- **Emergency reset (no reboot, keeps all data):** in Secrets set `SANAD_ADMIN_PASSWORD` and any new text in
+  `SANAD_ADMIN_RESET` (e.g. today's date), save, and reload the login page. The admin password becomes
+  `SANAD_ADMIN_PASSWORD`, the lock is cleared and a change is forced at first login. It runs once per
+  `SANAD_ADMIN_RESET` value. **Remove `SANAD_ADMIN_RESET` after signing in.**
+
 ## 6. Security checklist
 - [ ] HTTPS in front, port 8501 not public
 - [ ] `SANAD_ENV=production`, strong admin password changed at first login

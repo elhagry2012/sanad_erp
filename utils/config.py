@@ -24,8 +24,22 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(ROOT / ".env")
 
 
+def _secret(name: str):
+    """قيمة من Streamlit Secrets (لوحة Streamlit Cloud أو .streamlit/secrets.toml) إن وُجدت، وإلا None."""
+    try:
+        import streamlit as st
+        v = st.secrets.get(name)
+        return None if v is None else str(v)
+    except Exception:                     # لا يوجد ملف أسرار محليًا، أو خارج بيئة Streamlit
+        return None
+
+
 def _get(name: str, default: str = "") -> str:
-    return os.environ.get(name, default)
+    """الأولوية: متغير البيئة ← Streamlit Secrets ← ملف .env ← القيمة الافتراضية."""
+    v = os.environ.get(name)
+    if v is None:
+        v = _secret(name)
+    return default if v is None else v
 
 
 def _path(name: str, default: Path) -> Path:
@@ -49,6 +63,10 @@ IMAGES_DIR = _path("SANAD_IMAGES_DIR", ROOT / "invoice_images")
 
 # كلمة مرور المدير العام الابتدائية (تُستخدم فقط عند إنشاء الحساب لأول مرة)
 ADMIN_INITIAL_PASSWORD = _get("SANAD_ADMIN_PASSWORD")
+
+# إعادة ضبط طارئة لحساب المدير العام (مرة واحدة لكل قيمة): ضع أي نص جديد في SANAD_ADMIN_RESET مع SANAD_ADMIN_PASSWORD
+# ثم أعد تشغيل التطبيق → تُضبط كلمة مرور المدير على SANAD_ADMIN_PASSWORD ويُفك القفل. احذف SANAD_ADMIN_RESET بعد الدخول.
+ADMIN_RESET_TOKEN = _get("SANAD_ADMIN_RESET")
 
 # الجلسات
 SESSION_IDLE_MINUTES = _int("SANAD_SESSION_IDLE_MINUTES", 30)        # خروج تلقائي بعد خمول

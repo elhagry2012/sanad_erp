@@ -84,6 +84,10 @@ def client_name() -> str:
 
 # ------------------------------------------------------------------ شاشات الدخول
 def login_screen() -> None:
+    try:
+        security.reset_admin_from_secret()      # إعادة ضبط طارئة من Secrets (SANAD_ADMIN_RESET) — مرة واحدة لكل قيمة
+    except Exception:
+        pass
     clients = query("SELECT id, name FROM clients ORDER BY name")
     options = [NO_CLIENT_LABEL] + list(clients["name"])
     theme.login_css()

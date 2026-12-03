@@ -158,6 +158,31 @@ def ensure_admin() -> None:
                   (ADMIN_USERNAME, "المدير العام", hash_password(pw), "admin", _now()))
 
 
+def reset_admin_from_secret() -> bool:
+    """إعادة ضبط طارئة لكلمة مرور المدير العام وفك القفل، يتحكم فيها من يملك إعدادات الخادم فقط (Secrets/متغيرات البيئة).
+
+    تعمل مرة واحدة لكل قيمة SANAD_ADMIN_RESET (بصمتها تُسجَّل في سجل التدقيق)، فلا تتكرر مع كل إعادة تشغيل.
+    كلمة المرور الجديدة = SANAD_ADMIN_PASSWORD، ويُطلب تغييرها عند أول دخول، وتُنهى كل جلسات المدير.
+    """
+    token, pw = config._get("SANAD_ADMIN_RESET"), config._get("SANAD_ADMIN_PASSWORD")   # قراءة لحظية: تغيير Secrets يسري بدون إعادة تشغيل
+    if not token or not pw:
+        return False
+    mark = "admin_reset:" + hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+    with tx() as c:
+        if c.execute("SELECT 1 FROM audit_log WHERE action='update' AND entity='user' AND details=?", (mark,)).fetchone():
+            return False
+        row = c.execute("SELECT id FROM users WHERE username=?", (ADMIN_USERNAME,)).fetchone()
+        if not row:
+            return False
+        c.execute("""UPDATE users SET password_hash=?, failed_attempts=0, locked_until=NULL, is_active=1,
+                     must_change_password=1, password_changed_at=? WHERE id=?""", (hash_password(pw), _now(), row[0]))
+        _revoke_user(c, row[0])
+        log(c, "system", "update", "user", row[0], mark)
+    print(f"[SANAD] Admin '{ADMIN_USERNAME}' password reset from SANAD_ADMIN_PASSWORD and lock cleared "
+          "(SANAD_ADMIN_RESET). Remove SANAD_ADMIN_RESET from secrets after signing in.", file=sys.stderr, flush=True)
+    return True
+
+
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
