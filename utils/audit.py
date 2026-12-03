@@ -11,7 +11,7 @@ ENTITY_AR = {
 ACTION_AR = {
     "create": "إضافة", "update": "تعديل", "delete": "حذف",
     "login": "دخول", "logout": "خروج", "login_failed": "محاولة دخول فاشلة",
-    "access_denied": "محاولة غير مصرح بها", "approve": "اعتماد", "reject": "رفض", "void": "إلغاء مستند", "lock": "إقفال فترة", "unlock": "فتح فترة", "export": "تصدير", "import": "استيراد", "cancel": "إلغاء",
+    "access_denied": "محاولة غير مصرح بها", "approve": "اعتماد", "reject": "رفض", "void": "إلغاء مستند", "lock": "إقفال فترة", "unlock": "فتح فترة", "export": "تصدير", "import": "استيراد", "cancel": "إلغاء", "restore": "استعادة نسخة احتياطية",
 }
 
 

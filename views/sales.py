@@ -6,7 +6,8 @@ import streamlit as st
 
 from database.db import query
 from utils.export_ui import export_buttons, Section, FMT_QTY, FMT_MONEY, FMT_COST
-from utils import theme, auth, services, reports, treasury
+from utils import theme, auth, services, reports, treasury, importer
+from views._doc_actions import void_or_request
 
 PAY_OPTS = {"cash": "💵 نقدي", "bank": "🏦 بنك / فيزا", "split": "مختلط (نقدي + بنك)", "none": "بدون تحصيل الآن (آجل)"}
 
@@ -78,41 +79,40 @@ def render():
                 st.error(str(e))
 
     with t2:
-        st.caption("ملف CSV أو Excel بأعمدة: الوجبة، الكمية، والتاريخ (اختياري). تنطبق القناة وطريقة التحصيل أدناه على كل الملف.")
+        st.caption("ملف CSV أو Excel بأي ترتيب للأعمدة: الوجبة (أو باركودها)، الكمية، والتاريخ (اختياري). تُقرأ العناوين بالعربية أو "
+                   "الإنجليزية (مثل Dish / Qty / Date)، وتُتجاهل الأعمدة الإضافية. تنطبق القناة وطريقة التحصيل أدناه على كل الملف.")
         default_day = st.date_input("التاريخ الافتراضي", date.today(), key="imp_day")
         channel_i, detail_i, pay_i, bank_i = _options("imp")
-        up = st.file_uploader("ملف المبيعات", type=["csv", "xlsx"])
+        up = st.file_uploader("ملف المبيعات", type=["csv", "xlsx"], max_upload_size=10)
         if up:
             raw = up.getvalue()
             try:
-                df = pd.read_csv(up, encoding="utf-8-sig") if up.name.lower().endswith(".csv") else pd.read_excel(up)
-                df.columns = [str(c).strip() for c in df.columns]
-                ren = {"الوجبة": "dish", "dish": "dish", "الكمية": "qty", "qty": "qty", "التاريخ": "date", "date": "date"}
-                df = df.rename(columns={c: ren[c] for c in df.columns if c in ren})
-                if not {"dish", "qty"} <= set(df.columns):
-                    st.error("لم أجد عمودي «الوجبة» و«الكمية».")
-                    return
-                df["dish"] = df["dish"].astype(str).str.strip()
-                df["date"] = pd.to_datetime(df["date"]).dt.date if "date" in df.columns else default_day
-                ids = dict(zip(dishes["name"], dishes["id"]))
-                df["ok"] = df["dish"].isin(ids)
-                bad = df[~df["ok"]]
-                if not bad.empty:
-                    st.warning("وجبات غير معروفة ستُتجاهل: " + "، ".join(sorted(set(bad["dish"]))))
-                good = df[df["ok"]].groupby(["date", "dish"], as_index=False)["qty"].sum()
-                st.dataframe(good, use_container_width=True, hide_index=True)
-                sig = hashlib.md5(raw).hexdigest()
-                if st.session_state.get("imported_sig") == sig:
-                    st.info("تم استيراد هذا الملف في هذه الجلسة بالفعل.")
-                elif st.button("اعتماد الاستيراد وخصم المخزن"):
-                    rows = [(r["date"], ids[r["dish"]], r["qty"]) for _, r in good.iterrows()]
-                    n, rev = services.record_sales(cid, rows, user, pay_i, bank_i, channel_i, detail_i)
-                    st.session_state["imported_sig"] = sig
-                    st.success(f"تم استيراد {n} سطر بإيراد {rev:,.2f}.")
-            except ValueError as e:
-                st.error(str(e))
-            except Exception as e:  # ملف تالف أو تنسيق غير متوقع
-                st.error(f"تعذّر قراءة الملف: {e}")
+                rows, rep = importer.parse_sales(cid, raw, up.name, default_day, user)
+            except ValueError as e:                              # ImportFileError: رسالة مُعدّة للمستخدم
+                st.error(f"❌ {e}")
+                rows, rep = None, None
+            if rep is not None:
+                with st.expander(f"مطابقة الأعمدة (صف العناوين رقم {rep.header_row})", expanded=False):
+                    st.dataframe(pd.DataFrame(rep.columns_map), use_container_width=True, hide_index=True)
+                if rep.issues:
+                    st.dataframe(rep.issues_df(), use_container_width=True, hide_index=True)
+                if rep.error_count:
+                    st.error(f"❌ يوجد {rep.error_count} خطأ في الملف، **لن يُرحَّل أي سطر** حتى تُصحَّح (لا تُسقط صفوف بصمت فيُنقص الإيراد).")
+                elif rep.plan:
+                    prev = pd.DataFrame(rep.plan)[["date", "dish", "qty", "price", "revenue"]].rename(
+                        columns={"date": "التاريخ", "dish": "الوجبة", "qty": "الكمية", "price": "السعر", "revenue": "الإيراد"})
+                    st.dataframe(prev, use_container_width=True, hide_index=True)
+                    st.metric("إجمالي الإيراد في الملف", f"{rep.total_value:,.2f}")
+                    sig = hashlib.sha256(raw).hexdigest()
+                    if st.session_state.get("imported_sig") == sig:
+                        st.info("تم استيراد هذا الملف في هذه الجلسة بالفعل.")
+                    elif st.button("اعتماد الاستيراد وخصم المخزن", type="primary"):
+                        try:
+                            n, rev = services.record_sales(cid, rows, user, pay_i, bank_i, channel_i, detail_i)
+                            st.session_state["imported_sig"] = sig
+                            st.success(f"تم استيراد {n} سطر بإيراد {rev:,.2f}.")
+                        except ValueError as e:
+                            st.error(str(e))
 
     with t3:
         a, b = st.columns(2)
@@ -133,12 +133,8 @@ def render():
             st.metric("إيراد الفترة", f"{log['الإيراد'].sum():,.0f}")
             c1, c2 = st.columns([2, 1])
             sid = c1.selectbox("إلغاء سطر (يعيد المكونات للمخزن ويعكس التحصيل)", log["id"], key="del_sale")
-            if c2.button("إلغاء السطر"):
-                try:
-                    services.delete_sale(int(sid), user, cid)
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
+            with c2:
+                void_or_request("sale", sid, cid, user, services.delete_sale, "إلغاء السطر", "sale_void")
 
     with t4:
         a, b = st.columns(2)

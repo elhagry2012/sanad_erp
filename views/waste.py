@@ -5,6 +5,7 @@ import streamlit as st
 from database.db import query
 from utils.export_ui import export_buttons, Section, FMT_QTY, FMT_MONEY, FMT_COST
 from utils import theme, auth, services, reports
+from views._doc_actions import void_or_request
 from utils.reports import _f
 
 
@@ -79,12 +80,8 @@ def render():
             c1, c2 = st.columns([2, 1])
             wnos = dict(zip(df["id"], df["doc_no"]))
             wid = c1.selectbox("حذف تسجيل (يعيد الكمية للمخزن)", df["id"], key="w_del", format_func=lambda i: wnos.get(i) or f"#{i}")
-            if c2.button("حذف"):
-                try:
-                    services.delete_waste(int(wid), user, cid)
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
+            with c2:
+                void_or_request("waste", wid, cid, user, services.delete_waste, "حذف", "waste_void")
 
     with t3:
         a, b = st.columns(2)

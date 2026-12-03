@@ -12,7 +12,7 @@ from database.db import tx, query, IMAGES_DIR
 from utils import treasury, inventory as inv, controls, sequences
 from utils.ledger import SUPPLIER_BALANCE
 from utils.audit import log
-from utils.security import guard, require, client_of
+from utils.security import guard, require, client_of, get_access, log_event, PermissionDenied
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
@@ -30,6 +30,22 @@ def _clean(v):
     if v is None or (not isinstance(v, str) and pd.isna(v)):
         return None
     return v.item() if hasattr(v, "item") else v
+
+
+def _is_admin(user) -> bool:
+    a = get_access(user) if user else None
+    return bool(a and a["admin"] and a["active"])
+
+
+VOID_BY_REQUEST = ("حذف/إلغاء المستندات المرحَّلة (مبيعات، هدر، مصروفات) يتم من المدير العام فقط. "
+                   "أرسل «طلب تعديل/إلغاء» من صفحة المستند وسيصل للمدير العام للاعتماد.")
+
+
+def _require_void_admin(user, cid) -> None:
+    """حذف مستند مرحَّل: المدير العام فقط؛ غيره تُسجَّل محاولته ويُوجَّه لطلب التعديل."""
+    if not _is_admin(user):
+        log_event(user, "access_denied", "permission", "محاولة حذف مستند مرحَّل مباشرة", cid)
+        raise PermissionDenied(VOID_BY_REQUEST)
 
 
 def _method(pay_method, legacy_flag):
@@ -68,6 +84,8 @@ EDITABLE = {
 def apply_edits(table, original: pd.DataFrame, edited: pd.DataFrame, user, client_id=None) -> int:
     """يقارن الجدول الأصلي بالمعدّل ويحدّث الصفوف المتغيرة فقط، مع تسجيل كل تغيير."""
     cols, entity, module = EDITABLE[table]
+    if table != "clients" and client_id is None:
+        raise ValueError("حدد المطعم قبل حفظ التعديلات.")            # يمنع تعديل سجلات مطعم آخر بدون تحقق الملكية
     require(user, module, client_id)
     orig = original.set_index("id")
     changed = 0
@@ -87,6 +105,18 @@ def apply_edits(table, original: pd.DataFrame, edited: pd.DataFrame, user, clien
                     owner = c.execute(f"SELECT client_id FROM {table} WHERE id=?", (rid,)).fetchone()
                     if not owner or owner[0] != client_id:
                         raise ValueError("سجل يتبع مطعمًا آخر.")
+                if table == "expenses" and ("amount" in diff or "exp_date" in diff):
+                    # تغيير مبلغ/تاريخ مصروف مرحَّل يعدّل الخزينة بأثر رجعي: للمدير العام فقط وداخل فترة مفتوحة
+                    if not _is_admin(user):
+                        raise ValueError("تعديل مبلغ أو تاريخ مصروف مسجَّل يتم عبر طلب للمدير العام (الملاحظة فقط تُعدَّل مباشرة).")
+                    if "amount" in diff and (diff["amount"] is None or float(diff["amount"]) <= 0):
+                        raise ValueError("مبلغ المصروف يجب أن يكون أكبر من صفر.")
+                    if "exp_date" in diff and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(diff["exp_date"] or "")):
+                        raise ValueError("تاريخ المصروف بصيغة YYYY-MM-DD.")
+                    controls.check_open(c, client_id, o["exp_date"])
+                    controls.check_open(c, client_id, diff.get("exp_date", o["exp_date"]))
+                if table == "dishes" and "price" in diff and (diff["price"] is None or float(diff["price"]) <= 0):
+                    raise ValueError("سعر البيع يجب أن يكون أكبر من صفر.")
                 if table == "items" and "unit" in diff:
                     used = c.execute("SELECT 1 FROM stock_movements WHERE item_id=? LIMIT 1", (rid,)).fetchone() or \
                         c.execute("SELECT 1 FROM item_units WHERE item_id=? LIMIT 1", (rid,)).fetchone()
@@ -511,6 +541,7 @@ def delete_sale(sale_id, user, client_id=None):
     if owner is None:
         raise ValueError("السجل غير موجود.")
     require(user, "sales", owner)
+    _require_void_admin(user, owner)
     with tx() as c:
         s_ = c.execute("SELECT qty, unit_price, treasury_tx_id, bank_tx_id, cash_amount, bank_amount, sale_date FROM pos_sales WHERE id=?",
                        (sale_id,)).fetchone()
@@ -529,8 +560,11 @@ def delete_sale(sale_id, user, client_id=None):
 
 # ======================= الهدر والتالف =======================
 @guard("waste")
-def record_waste(cid, day, item_id, qty, reason, user, warehouse_id=None, unit=None):
-    """هدر خامة أو منتج نصف مصنع (بأي وحدة معرّفة). يخصم من المخزن المحدد (الافتراضي: مخزن التشغيل)."""
+def record_waste(cid, day, item_id, qty, reason, user, warehouse_id=None, unit=None, allow_negative=False):
+    """هدر خامة أو منتج نصف مصنع (بأي وحدة معرّفة). يخصم من المخزن المحدد (الافتراضي: مخزن التشغيل).
+
+    لا يُسمح بهدر كمية أكبر من رصيد المخزن (هدر ما ليس موجودًا يُنشئ رصيدًا سالبًا ويضخّم تكلفة الهدر).
+    """
     with tx() as c:
         row = c.execute("SELECT avg_cost, last_price FROM items WHERE id=? AND client_id=?", (item_id, cid)).fetchone()
         if not row:
@@ -538,6 +572,9 @@ def record_waste(cid, day, item_id, qty, reason, user, warehouse_id=None, unit=N
         wh = inv.check_wh(c, cid, warehouse_id) if warehouse_id else inv.default_wh(c, cid, "ops")
         controls.check_open(c, cid, day)
         bq, _, _ = inv.to_base(c, item_id, qty, unit, strict_discrete=True)
+        have = inv.wh_qty(c, wh, item_id)
+        if have < bq - 1e-9 and not allow_negative:
+            raise ValueError(f"الكمية المهدرة ({bq:g}) أكبر من رصيد المخزن ({have:g}). راجع الكمية أو المخزن المختار.")
         uc = inv.unit_cost(*row)
         cost = bq * uc
         wid = c.execute("INSERT INTO waste_log(client_id,waste_date,item_id,qty,reason,cost,warehouse_id,created_by) "
@@ -576,6 +613,7 @@ def delete_waste(waste_id, user, client_id=None):
     if owner is None:
         raise ValueError("السجل غير موجود.")
     require(user, "waste", owner)
+    _require_void_admin(user, owner)
     with tx() as c:
         cost, wdate = c.execute("SELECT cost, waste_date FROM waste_log WHERE id=?", (waste_id,)).fetchone()
         controls.check_open(c, owner, wdate)
@@ -627,6 +665,7 @@ def delete_expense(expense_id, user, client_id=None):
     if owner is None:
         raise ValueError("السجل غير موجود.")
     require(user, "expenses", owner)
+    _require_void_admin(user, owner)
     with tx() as c:
         amount, exp_date = c.execute("SELECT amount, exp_date FROM expenses WHERE id=?", (expense_id,)).fetchone()
         controls.check_open(c, owner, exp_date)

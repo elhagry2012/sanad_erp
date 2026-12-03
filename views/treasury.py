@@ -101,13 +101,17 @@ def render():
         st.caption("المبيعات والمشتريات والمصروفات تصل تلقائيًا من شاشاتها حسب طريقة الدفع، ولا تحتاج قيدًا يدويًا.")
 
     with t5:
+        if not auth.is_admin():
+            st.caption("الأرصدة الافتتاحية تغيّر كل الأرصدة التاريخية بأثر رجعي، لذا يعدّلها المدير العام فقط.")
         c1, c2 = st.columns(2)
         new_cash = c1.number_input("الرصيد الافتتاحي للخزينة النقدية", value=float(treasury.opening_balance(cid, "cash")), step=100.0)
         new_bank = c2.number_input("الرصيد الافتتاحي لحساب البنك", value=float(treasury.opening_balance(cid, "bank")), step=100.0)
-        if st.button("حفظ الأرصدة الافتتاحية"):
+        if st.button("حفظ الأرصدة الافتتاحية", disabled=not auth.is_admin()):
             try:
-                treasury.set_opening(cid, new_cash, user, "cash")
-                treasury.set_opening(cid, new_bank, user, "bank")
+                if new_cash != float(treasury.opening_balance(cid, "cash")):
+                    treasury.set_opening(cid, new_cash, user, "cash")
+                if new_bank != float(treasury.opening_balance(cid, "bank")):
+                    treasury.set_opening(cid, new_bank, user, "bank")
                 st.success("تم الحفظ.")
                 st.rerun()
             except ValueError as e:

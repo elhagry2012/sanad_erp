@@ -137,6 +137,38 @@ RECIPE_ALIASES = {
     "unit_cost": ITEM_ALIASES["unit_cost"],
     "expiry": ITEM_ALIASES["expiry"],
 }
+# مرادفات إضافية شائعة (عربي/إنجليزي، مصطلحات ERP). الفواصل _ - / . والأحرف الكبيرة وأداة التعريف لا تؤثر في المطابقة.
+_NAME_X = ["item name", "product name", "material", "material name", "raw material", "اسم المادة", "المادة", "الخامة", "اسم المنتج"]
+_CODE_X = ["sku", "item code", "product code", "code", "upc", "plu", "رمز الصنف", "كود الصنف"]
+_UNIT_X = ["uom", "base uom", "unit of measure", "وحدة القياس", "الوحدة الأساسية", "base unit"]
+_WH_X = ["store", "location", "stock location", "المستودع", "الموقع"]
+_COST_X = ["cost price", "unit price", "purchase price", "سعر التكلفة", "سعر الوحدة", "سعر الشراء", "تكلفة الوحدة"]
+_EXP_X = ["expiry date", "exp date", "expiration", "expiration date", "best before", "bb date", "تاريخ انتهاء الصلاحية", "ينتهي في"]
+for _d, _x in (
+    (ITEM_ALIASES, {"name": _NAME_X, "barcode": _CODE_X, "unit": _UNIT_X,
+                    "purchase_unit": ["purchase uom", "pack unit", "buying unit", "وحدة التعبئة"],
+                    "factor": ["conversion", "units per pack", "pack size", "معامل", "عدد الوحدات في العبوة"],
+                    "min_qty": ["reorder point", "min stock", "minimum stock", "الحد الأدنى", "أقل كمية", "نقطة إعادة الطلب"],
+                    "track_expiry": ["has expiry", "expiry tracked", "perishable", "تتبع تاريخ الصلاحية"],
+                    "warehouse": _WH_X, "opening_qty": ["opening stock", "opening quantity", "on hand", "stock qty", "الرصيد الحالي", "الكمية الحالية"],
+                    "unit_cost": _COST_X, "expiry": _EXP_X}),
+    (STOCK_ALIASES, {"name": _NAME_X, "barcode": _CODE_X, "unit": _UNIT_X, "warehouse": _WH_X,
+                     "qty": ["counted", "counted qty", "actual qty", "physical count", "on hand", "stock qty", "الكمية المعدودة", "العدد", "الجرد"],
+                     "unit_cost": _COST_X, "expiry": _EXP_X}),
+    (RECIPE_ALIASES, {"recipe": ["dish name", "meal", "menu item", "product name", "اسم الطبق", "الطبق"],
+                      "barcode": ["dish code", "dish barcode", "product code", "كود المنتج"],
+                      "category": ["group", "menu category", "القسم", "المجموعة", "الفئة"],
+                      "price": ["selling price", "sale price", "menu price", "سعر البيع"],
+                      "ingredient": ["ingredient name", "component", "raw material", "material", "اسم المكون", "الخامة", "المادة"],
+                      "ing_barcode": ["ingredient sku", "ingredient code", "كود المكون"],
+                      "qty": ["ingredient qty", "amount", "per portion", "الكمية لكل وجبة"],
+                      "unit": ["uom", "unit of measure", "وحدة القياس"],
+                      "out_unit": ["output uom", "yield unit"],
+                      "yield": ["batch yield", "output qty", "yield quantity", "الناتج"]}),
+):
+    for _k, _v in _x.items():
+        _d[_k] = list(_d.get(_k, [])) + [a for a in _v if a not in _d.get(_k, [])]
+
 # نوع كل عمود في القالب: تنسيق الخلايا + التحقق داخل Excel
 COL_TYPES = {"barcode": "text", "ing_barcode": "text", "expiry": "date", "track_expiry": "bool", "warehouse": "wh",
              "qty": "number", "opening_qty": "number", "unit_cost": "number", "factor": "number", "min_qty": "number",
@@ -186,6 +218,9 @@ class ImportReport:
     total_value: float = 0.0
     batches: int = 0                 # عدد الدفعات (تواريخ الصلاحية) التي ستدخل المخزن
     summary: list = field(default_factory=list)   # للجرد: مقارنة رصيد النظام بالمعدود لكل (صنف، مخزن)
+    columns_map: list = field(default_factory=list)   # مطابقة أعمدة الملف مع حقول النظام (للمعاينة)
+    sheet: str = ""
+    header_row: int = 1
 
     @property
     def error_count(self):
@@ -419,51 +454,98 @@ def _decode_csv(data: bytes) -> str:
     raise ImportFileError("تعذّر قراءة ترميز ملف CSV. احفظه بصيغة UTF-8.")
 
 
-def read_table(data: bytes, filename: str):
-    """يرجع (العناوين، [(رقم الصف، {العنوان: القيمة})]). أرقام الصفوف مطابقة لـ Excel."""
+HEADER_SCAN_ROWS = 15                     # يُبحث عن صف العناوين ضمن أول 15 صفًا غير فارغ (لتجاوز صفوف العنوان/الشعار فوق الجدول)
+MAX_SHEETS = 10
+
+
+def _xlsx_sheets(data: bytes):
+    """[(اسم الورقة، [(رقم الصف، [القيم])])] لكل أوراق المصنف (حتى MAX_SHEETS)."""
+    _check_xlsx_zip(data)
+    out = []
+    try:
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+        for name in wb.sheetnames[:MAX_SHEETS]:
+            raw = []
+            for i, row in enumerate(wb[name].iter_rows(min_row=1, values_only=True), start=1):
+                raw.append((i, list(row)))
+                if i > MAX_ROWS + TEMPLATE_ROWS + 5:
+                    raise ImportFileError(f"عدد الصفوف يتجاوز الحد الأقصى ({MAX_ROWS}).")
+            out.append((name, raw))
+        wb.close()
+    except ImportFileError:
+        raise
+    except Exception:
+        raise ImportFileError("تعذّر قراءة ملف Excel. تأكد أنه غير تالف وبصيغة .xlsx.")
+    return out
+
+
+def _formula_cells(data: bytes, sheet: str, raw_rows) -> dict:
+    """خلايا بمعادلة بلا قيمة محفوظة: تُكتشف ليظهر خطأ واضح بدل «فارغ» مضلل."""
+    found = {}
+    try:
+        wb = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
+        for i, row in enumerate(wb[sheet].iter_rows(min_row=1, values_only=True), start=1):
+            if i > len(raw_rows):
+                break
+            for j, v in enumerate(row):
+                if isinstance(v, str) and v.startswith("=") and j < len(raw_rows[i - 1][1]) and raw_rows[i - 1][1][j] is None:
+                    found[(i, j)] = v
+        wb.close()
+    except Exception:
+        pass
+    return found
+
+
+def _best_header(raw_rows, spec):
+    """(فهرس صف العناوين، عدد الأعمدة المعروفة فيه). بدون spec: أول صف غير فارغ."""
+    candidates = [k for k, (_, r) in enumerate(raw_rows) if any(c not in (None, "") for c in r)][:HEADER_SCAN_ROWS]
+    if not candidates:
+        return None, 0
+    if not spec:
+        return candidates[0], 0
+    best, score = candidates[0], 0
+    for k in candidates:
+        n = len({m[0] for m in (_match_header(text(h), spec) for h in raw_rows[k][1]) if m})
+        if n > score:
+            best, score = k, n
+    return best, score
+
+
+def read_table(data: bytes, filename: str, spec=None, meta: dict | None = None):
+    """يرجع (العناوين، [(رقم الصف، {العنوان: القيمة}، {العنوان: معادلة})]). أرقام الصفوف مطابقة لـ Excel.
+
+    spec = (الأعمدة، المرادفات): عند تمريره يُكتشف صف العناوين تلقائيًا (أكثر صف يحوي عناوين معروفة ضمن أول 15 صفًا)
+    وتُختار الورقة الأنسب في المصنف، فلا يلزم أن يبدأ الجدول من الخلية A1 ولا أن تكون البيانات في الورقة الأولى.
+    meta (اختياري) يُملأ بـ {"sheet", "header_row"} للعرض في المعاينة.
+    """
     if not data:
         raise ImportFileError("الملف فارغ.")
     if len(data) > MAX_FILE_BYTES:
         raise ImportFileError(f"حجم الملف أكبر من {MAX_FILE_BYTES // 1024 // 1024} ميجابايت.")
     ext = (filename or "").lower().rsplit(".", 1)[-1] if "." in (filename or "") else ""
-    raw_rows: list = []
-    formula_cells: dict = {}
     if ext == "xlsx":
-        _check_xlsx_zip(data)
-        try:
-            wb = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-            ws = wb[wb.sheetnames[0]]
-            for i, row in enumerate(ws.iter_rows(min_row=1, values_only=True), start=1):
-                raw_rows.append((i, list(row)))
-                if i > MAX_ROWS + TEMPLATE_ROWS + 5:
-                    raise ImportFileError(f"عدد الصفوف يتجاوز الحد الأقصى ({MAX_ROWS}).")
-            wb.close()
-            # خلايا بمعادلة بلا قيمة محفوظة: تُكتشف ليظهر خطأ واضح بدل «فارغ» مضلل
-            wb2 = load_workbook(io.BytesIO(data), read_only=True, data_only=False)
-            for i, row in enumerate(wb2[wb2.sheetnames[0]].iter_rows(min_row=1, values_only=True), start=1):
-                if i > len(raw_rows):
-                    break
-                for j, v in enumerate(row):
-                    if isinstance(v, str) and v.startswith("=") and j < len(raw_rows[i - 1][1]) and raw_rows[i - 1][1][j] is None:
-                        formula_cells[(i, j)] = v
-            wb2.close()
-        except ImportFileError:
-            raise
-        except Exception:
-            raise ImportFileError("تعذّر قراءة ملف Excel. تأكد أنه غير تالف وبصيغة .xlsx.")
+        sheets = _xlsx_sheets(data)
     elif ext == "csv":
         content = _decode_csv(data)
         sample = content[:2048]
         delim = max([",", ";", "\t"], key=sample.count)
+        raw = []
         for i, row in enumerate(csv.reader(io.StringIO(content), delimiter=delim), start=1):
-            raw_rows.append((i, [c if c != "" else None for c in row]))
+            raw.append((i, [c if c != "" else None for c in row]))
             if i > MAX_ROWS + 5:
                 raise ImportFileError(f"عدد الصفوف يتجاوز الحد الأقصى ({MAX_ROWS}).")
+        sheets = [("", raw)]
     else:
         raise ImportFileError("الصيغ المدعومة: .xlsx أو .csv فقط.")
-    header_idx = next((k for k, (_, r) in enumerate(raw_rows) if any(c not in (None, "") for c in r)), None)
-    if header_idx is None:
+    best = None                                   # (score, -ترتيب الورقة, الورقة, الصفوف, فهرس العناوين)
+    for order, (name, raw) in enumerate(sheets):
+        idx, score = _best_header(raw, spec)
+        if idx is not None and (best is None or score > best[0]):
+            best = (score, order, name, raw, idx)
+    if best is None:
         raise ImportFileError("الملف لا يحتوي على بيانات.")
+    _, _, sheet, raw_rows, header_idx = best
+    formula_cells = _formula_cells(data, sheet, raw_rows) if ext == "xlsx" else {}
     headers = [text(h) for h in raw_rows[header_idx][1]]
     rows = []
     for rn, cells in raw_rows[header_idx + 1:]:
@@ -473,30 +555,153 @@ def read_table(data: bytes, filename: str):
                      {h: formula_cells.get((rn, j)) for j, h in enumerate(headers) if h and (rn, j) in formula_cells}))
     if len(rows) > MAX_ROWS:
         raise ImportFileError(f"عدد الصفوف ({len(rows)}) يتجاوز الحد الأقصى ({MAX_ROWS}).")
+    if meta is not None:
+        meta.update(sheet=sheet, header_row=raw_rows[header_idx][0])
     return headers, rows
 
 
+# ----------------------------------------------------------------- مطابقة العناوين (مستقلة عن ترتيب الأعمدة)
+_HSEP = re.compile(r"[_\-–—/\\|.:;*#•،,]+")
+_HPAREN = re.compile(r"[(\[{（][^)\]}）]*[)\]}）]")
+_HINNER = re.compile(r"[(\[{（]([^)\]}）]*)[)\]}）]")
+_HNOISE = {"required", "optional", "مطلوب", "اختياري", "الزامي"}
+
+
+def hkey(s) -> str:
+    """مفتاح مقارنة العنوان: تطبيع عربي (أ/إ/آ→ا، ة→ه، ى→ي، حذف التشكيل والتطويل)، أحرف صغيرة،
+    والفواصل (_ - / . : * # ،) تصبح مسافات، وتُحذف كلمات مثل «مطلوب/required»."""
+    k = _HSEP.sub(" ", norm(s))
+    return " ".join(w for w in k.split() if w not in _HNOISE)
+
+
+def _no_article(k: str) -> str:
+    """«الكميه المباعه» = «كميه مباعه»: مقارنة لا تتأثر بأداة التعريف."""
+    return " ".join(w[2:] if w.startswith("ال") and len(w) > 4 else w for w in k.split())
+
+
+def _header_variants(h: str) -> list:
+    """(الصيغ الأساسية، الصيغ الثانوية) للعنوان.
+
+    الأساسية: العنوان كما هو، ثم بدون ما بين الأقواس («تاريخ الصلاحية (YYYY-MM-DD)» → «تاريخ الصلاحية»).
+    الثانوية (تُجرَّب فقط إذا فشلت الأساسية تمامًا): ما بين الأقواس وأجزاء «عربي / English» للعناوين ثنائية اللغة.
+    """
+    def dedupe(xs, skip=()):
+        seen, res = set(skip), []
+        for v in xs:
+            if v and v not in seen:
+                seen.add(v)
+                res.append(v)
+        return res
+    primary = dedupe([hkey(h), hkey(_HPAREN.sub(" ", h))])
+    secondary = [hkey(x) for x in _HINNER.findall(h)]
+    secondary += [hkey(x) for x in re.split(r"\s[/|]\s|\s-\s|\n", _HPAREN.sub(" ", h)) if x.strip()]
+    return primary, dedupe(secondary, primary)
+
+
+_LOOKUPS: dict = {}
+
+
+def _en_names():
+    try:
+        from utils.lang_en import EN                          # قاموس الواجهة الإنجليزية: عناوين القوالب كما تظهر للمستخدم بالإنجليزية
+        return EN
+    except Exception:
+        return {}
+
+
+def _lookups(spec):
+    """(بحث دقيق، بحث بلا أداة تعريف) لكل نوع. الأولوية: عناوين القالب ثم المرادفات ثم ترجماتها الإنجليزية.
+
+    في البحث بلا أداة التعريف يُحذف أي مفتاح يطابق أكثر من حقل (لا تخمين عند الالتباس)."""
+    key_ = id(spec[0])
+    if key_ in _LOOKUPS:
+        return _LOOKUPS[key_]
+    columns, aliases = spec
+    en = _en_names()
+    ordered = [(k, t) for k, t, *_ in columns]
+    ordered += [(k, a) for k, *_ in columns for a in aliases.get(k, [])]
+    ordered += [(k, en[a]) for k, a in list(ordered) if isinstance(en.get(a), str)]
+    exact, loose, clash = {}, {}, set()
+    for k, a in ordered:
+        for v in _header_variants(str(a))[0]:                 # الاسم كاملًا، وبدون ما بين الأقواس
+            exact.setdefault(v, k)
+            na = _no_article(v)
+            if loose.get(na, k) != k:
+                clash.add(na)
+            loose.setdefault(na, k)
+    for na in clash:
+        loose.pop(na, None)
+    _LOOKUPS[key_] = (exact, loose)
+    return exact, loose
+
+
+def _match_header(h: str, spec):
+    """(الحقل، درجة التطابق) أو None. الدرجة: 0 = مطابق تمامًا، 1 = بعد إزالة الأقواس/الأجزاء، 2 = بلا أداة التعريف."""
+    if not h or not str(h).strip():
+        return None
+    exact, loose = _lookups(spec)
+    primary, secondary = _header_variants(str(h))
+    for i, v in enumerate(primary):
+        if v in exact:
+            return exact[v], (0 if i == 0 else 1)
+    for v in primary:
+        if _no_article(v) in loose:
+            return loose[_no_article(v)], 2
+    for v in secondary:
+        if v in exact:
+            return exact[v], 1
+    for v in secondary:
+        if _no_article(v) in loose:
+            return loose[_no_article(v)], 2
+    return None
+
+
 def _map_headers(headers, columns, aliases):
-    """يطابق عناوين الملف مع الأعمدة المعرّفة (بعد التطبيع). يرفع ImportFileError عند نقص عمود مطلوب."""
-    lookup = {}
-    for key, title, *_ in columns:
-        for a in [title] + aliases.get(key, []):
-            lookup.setdefault(norm(a), key)
-    mapping, seen = {}, {}
+    """يطابق عناوين الملف مع الحقول بغض النظر عن ترتيب الأعمدة أو وجود أعمدة إضافية.
+
+    يرجع (mapping {عنوان الملف: الحقل}، الأعمدة غير المعروفة، مجموعة الحقول الموجودة، أعمدة مكررة تم تجاهلها).
+    عنوانان لنفس الحقل: يُعتمد الأدق تطابقًا ويُتجاهل الآخر بتنبيه، وإن تساويا يُرفض الملف (التباس في البيانات).
+    """
+    spec = (columns, aliases)
+    titles = {k: t for k, t, *_ in columns}
+    best = {}                                                  # الحقل -> (الدرجة، العنوان)
+    dup_ignored = []
     for h in headers:
-        key = lookup.get(norm(h))
-        if key:
-            if key in seen:
-                raise ImportFileError(f"العمود «{h}» مكرر في الملف (يطابق «{seen[key]}»).")
-            seen[key] = h
-            mapping[h] = key
-    missing = [title for key, title, req, *_ in columns if req and key not in seen]
+        m = _match_header(h, spec)
+        if not m:
+            continue
+        key, rank = m
+        if key in best:
+            if best[key][0] == rank:
+                raise ImportFileError(f"العمودان «{best[key][1]}» و«{h}» يشيران لنفس الحقل «{titles.get(key, key)}». احذف أحدهما أو أعد تسميته.")
+            if rank < best[key][0]:
+                dup_ignored.append(best[key][1])
+                best[key] = (rank, h)
+            else:
+                dup_ignored.append(h)
+            continue
+        best[key] = (rank, h)
+    mapping = {h: key for key, (_, h) in best.items()}
+    missing = [(key, title) for key, title, req, *_ in columns if req and key not in best]
     if missing:
-        raise ImportFileError("أعمدة مطلوبة غير موجودة: " + "، ".join(missing) +
+        hints = "؛ ".join(f"«{title}» (أو: {'، '.join(aliases.get(key, [])[:4]) or '—'})" for key, title in missing)
+        raise ImportFileError("أعمدة مطلوبة غير موجودة: " + hints +
                               ". الأعمدة الموجودة في ملفك: " + (" | ".join(h for h in headers if h) or "—") +
-                              ". حمّل القالب واستخدم عناوينه كما هي.")
-    unknown = [h for h in headers if h and h not in mapping]
-    return mapping, unknown, set(seen)
+                              ". ترتيب الأعمدة لا يهم، ويكفي أن يحمل العمود أحد هذه الأسماء.")
+    unknown = [h for h in headers if h and h not in mapping and h not in dup_ignored]
+    return mapping, unknown, set(best), dup_ignored
+
+
+def mapping_table(headers, mapping, columns) -> list:
+    """جدول المطابقة للعرض: كل عمود في الملف (بحرفه في Excel) والحقل الذي رُبط به."""
+    titles = {k: t for k, t, *_ in columns}
+    out = []
+    for j, h in enumerate(headers):
+        if not h:
+            continue
+        out.append({"العمود في الملف": f"{get_column_letter(j + 1)} — {h}",
+                    "الحقل في النظام": titles.get(mapping[h], mapping[h]) if h in mapping else "— (يُتجاهل)"})
+    return out
 
 
 def _records(rows, mapping):
@@ -1002,12 +1207,17 @@ def _prepare(kind, data, filename, conn, cid, on_existing, mode="opening", day=N
     kind = _kind(kind)
     day = day or date.today()
     columns, aliases = KIND_SPEC[kind]
-    headers, rows = read_table(data, filename)
-    mapping, unknown, present = _map_headers(headers, columns, aliases)
+    meta = {}
+    headers, rows = read_table(data, filename, spec=(columns, aliases), meta=meta)
+    mapping, unknown, present, dup_ignored = _map_headers(headers, columns, aliases)
     records = _records(rows, mapping)
-    rep = ImportReport(kind=kind, filename=filename, rows_total=len(records), file_sha=_hash(data))
+    rep = ImportReport(kind=kind, filename=filename, rows_total=len(records), file_sha=_hash(data),
+                       columns_map=mapping_table(headers, mapping, columns), sheet=meta.get("sheet", ""),
+                       header_row=meta.get("header_row", 1))
     for h in unknown:
         rep.issues.append(Issue(None, h, "عمود غير معروف وسيتم تجاهله.", "warning"))
+    for h in dup_ignored:
+        rep.issues.append(Issue(None, h, "عمود مكرر لحقل له عمود أدق تطابقًا؛ تم تجاهله.", "warning"))
     if kind == "stock" and not ({"name", "barcode"} & present):
         raise ImportFileError("يلزم عمود «اسم الصنف» أو «الباركود» لتحديد الأصناف.")
     if not records:
@@ -1253,3 +1463,90 @@ def template_materials(warehouses=None) -> bytes:
 
 def template_recipes() -> bytes:
     return template("recipes")
+
+
+# ================================================================= ملف مبيعات الكاشير (نفس محرك العناوين)
+SALES_COLUMNS = [
+    ("dish", "الوجبة", False, "كريب دجاج", "اسم الوجبة كما هو في النظام. يكفي الاسم أو الباركود."),
+    ("barcode", "باركود الوجبة", False, "", "بديل عن اسم الوجبة."),
+    ("qty", "الكمية", True, 3, "الكمية المباعة (أكبر من صفر)."),
+    ("date", "التاريخ", False, "2026-03-31", f"تاريخ البيع بصيغة {DATE_HINT}. فارغ = التاريخ الافتراضي المختار في الشاشة."),
+]
+SALES_ALIASES = {
+    "dish": ["اسم الوجبة", "الطبق", "المنتج", "الصنف", "dish", "dish name", "meal", "item", "item name", "product", "product name", "menu item", "name"],
+    "barcode": ["barcode", "sku", "code", "plu", "كود", "باركود", "كود الوجبة"],
+    "qty": ["العدد", "الكمية المباعة", "المباع", "qty", "quantity", "sold", "qty sold", "units sold", "count"],
+    "date": ["تاريخ البيع", "اليوم", "date", "sale date", "day", "business date"],
+}
+
+
+def parse_sales(cid, data, filename, default_day, user):
+    """يقرأ ملف مبيعات (أي ترتيب أعمدة) ويرجع (rows=[(date, dish_id, qty)] مجمّعة، ImportReport).
+
+    لا يكتب شيئًا: الترحيل عبر services.record_sales بعد المعاينة. أي خطأ في أي صف = لا يُرحَّل الملف
+    (لا تُسقط صفوف بصمت فيُنقص الإيراد)."""
+    from utils.security import require
+    require(user, "sales", cid, edit=False)
+    spec = (SALES_COLUMNS, SALES_ALIASES)
+    meta = {}
+    headers, raw = read_table(data, filename, spec=spec, meta=meta)
+    mapping, unknown, present, dup_ignored = _map_headers(headers, *spec)
+    if not ({"dish", "barcode"} & present):
+        raise ImportFileError("يلزم عمود «الوجبة» أو «باركود الوجبة». الأعمدة الموجودة في ملفك: " + (" | ".join(h for h in headers if h) or "—"))
+    rep = ImportReport(kind="sales", filename=filename, file_sha=_hash(data), columns_map=mapping_table(headers, mapping, SALES_COLUMNS),
+                       sheet=meta.get("sheet", ""), header_row=meta.get("header_row", 1))
+    for h in unknown:
+        rep.issues.append(Issue(None, h, "عمود غير معروف وسيتم تجاهله.", "warning"))
+    for h in dup_ignored:
+        rep.issues.append(Issue(None, h, "عمود مكرر لحقل له عمود أدق تطابقًا؛ تم تجاهله.", "warning"))
+    conn = get_conn()
+    try:
+        by_name, by_code = {}, {}
+        for i, n, bc, price in conn.execute("SELECT id, name, barcode, price FROM dishes WHERE client_id=?", (cid,)).fetchall():
+            by_name[norm(n)] = (i, n, price)
+            if bc:
+                by_code[str(bc)] = (i, n, price)
+        iss, agg, today = _Issues(), OrderedDict(), date.today()
+        records = _records(raw, mapping)
+        rep.rows_total = len(records)
+        for rn, r, frm in records:
+            rw = _Row(iss, rn, r, SALES_COLUMNS)
+            rw.formulas(frm)
+            name, code = rw.text("dish"), rw.barcode("barcode")
+            hit = by_code.get(code) if code else None
+            if code and not hit:
+                iss.err(rn, rw.T("barcode"), f"لا توجد وجبة بالباركود «{code}».")
+            if not hit and name:
+                hit = by_name.get(norm(name))
+                if not hit:
+                    iss.err(rn, rw.T("dish"), f"الوجبة «{name}» غير معرّفة في النظام.")
+            elif hit and name and norm(name) != norm(hit[1]):
+                iss.err(rn, rw.T("dish"), f"الاسم «{name}» لا يطابق وجبة الباركود «{hit[1]}».")
+            if not name and not code:
+                iss.err(rn, rw.T("dish"), "اسم الوجبة أو باركودها مطلوب.")
+            qty = rw.num("qty", strictly_positive=True)
+            if qty is None and not rw.text("qty"):
+                iss.err(rn, rw.T("qty"), "الكمية مطلوبة.")
+            day = rw.date("date") if "date" in present and r.get("date") not in (None, "") else default_day
+            if day and day > today:
+                iss.err(rn, rw.T("date"), f"تاريخ مستقبلي ({day}).")
+            if hit and qty and day:
+                k = (day, hit[0])
+                agg[k] = agg.get(k, 0.0) + qty
+        for d in sorted({k[0] for k in agg}):
+            try:
+                controls.check_open(conn, cid, d)
+            except ValueError as e:
+                iss.err(None, "التاريخ", str(e))
+    finally:
+        conn.close()
+    if not records:
+        raise ImportFileError("لا توجد صفوف بيانات في الملف.")
+    rep.issues += iss.items
+    names = {v[0]: (v[1], v[2]) for v in by_name.values()}
+    rep.plan = [{"date": d, "dish_id": did, "dish": names[did][0], "qty": q, "price": names[did][1], "revenue": q * names[did][1]}
+                for (d, did), q in agg.items()]
+    rep.created = len(rep.plan)
+    rep.total_value = sum(p["revenue"] for p in rep.plan)
+    return [(p["date"], p["dish_id"], p["qty"]) for p in rep.plan], rep
+

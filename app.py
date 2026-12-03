@@ -47,7 +47,10 @@ if user.get("must_change"):
 
 from views import (dashboard, purchases, inventory, warehouses, treasury, production, sales, expenses, waste,
                    menu_engineering, clients, data_import, account, admin_users, productivity,
-                   reports_center, notifications, admin_controls)
+                   reports_center, notifications, admin_controls, hub)
+from views import backup as backup_view
+from views.hub import Part
+from utils import backup
 
 st.logo(str(theme.LOGO), size="large")
 access = security.get_access(user["username"]) or {"admin": False, "all_modules": False, "modules": {}, "explicit": {},
@@ -65,6 +68,12 @@ with st.sidebar:
     theme.mode_picker()
     if st.button("تسجيل الخروج", use_container_width=True):
         auth.logout()
+    if auth.is_admin():
+        # نسخة احتياطية كاملة بضغطة واحدة من أي صفحة: تُجهَّز عند الضغط فقط (callable) وتُنزَّل لجهاز المدير مباشرة
+        _me = user["username"]
+        st.download_button("💾 نسخة احتياطية الآن", data=lambda: backup.build_backup(_me), file_name=backup.backup_filename(),
+                           mime="application/zip", on_click="ignore", use_container_width=True, key="sb_backup",
+                           help="ملف ZIP بقاعدة البيانات كاملة وصور الفواتير. الاستعادة من: لوحة الإدارة ← النسخ الاحتياطي والاستعادة")
     def _badge():
         """شارة الإشعارات: تُحدَّث تلقائيًا كل 20 ثانية وتُظهر تنبيهًا منبثقًا عند وصول إشعار جديد."""
         n = controls.unread_count(user["username"], auth.is_admin())
@@ -78,37 +87,62 @@ with st.sidebar:
     if config.IS_PROD is False:
         st.caption("بيئة تطوير")
 
-# (القسم، المفتاح، الدالة، العنوان، الأيقونة، المسار) — الأقسام تسهّل التنقل في القائمة المنزلقة على الجوال
+def _hub_page(key, title, parts, subtitle=None):
+    """صفحة موديول مدمج: أقسام مترابطة تحت عنصر واحد في القائمة (انظر views/hub.py)."""
+    def page():
+        hub.run(title, parts, perm, key, subtitle)
+    page.__name__ = f"hub_{key}"
+    return page
+
+
+# القائمة: (القسم، العنوان، الأيقونة، المسار، الدالة، الأقسام الداخلية أو None، مفتاح الصلاحية للصفحة المفردة)
+# الموديولات المدمجة: المخزون (+المخازن والتحويلات +الهدر)، المالية (الخزينة +المصروفات)، التحليل (التقارير +هندسة القائمة)،
+# حسابي (الإشعارات +كلمة المرور)، ولوحة الإدارة (المستخدمون، الضوابط، الإنتاجية، الاستيراد، النسخ الاحتياطي).
+INVENTORY_PARTS = [Part("stock", "📦 الأرصدة والدفعات والجرد", inventory.render, "inventory"),
+                   Part("warehouses", "🏬 المخازن وأذون التحويل", warehouses.render, "warehouses"),
+                   Part("waste", "🗑️ الهدر والتالف", waste.render, "waste")]
+FINANCE_PARTS = [Part("treasury", "💰 الخزينة والبنك", treasury.render, "treasury"),
+                 Part("expenses", "💸 المصروفات", expenses.render, "expenses")]
+ANALYSIS_PARTS = [Part("reports", "🗂️ مركز التقارير", reports_center.render, "reports"),
+                  Part("menu", "🎯 هندسة القائمة", menu_engineering.render, "menu")]
 CATALOG = [
-    ("العمليات اليومية", "dashboard", dashboard.render, "لوحة التحكم", "📊", "dashboard"),
-    ("العمليات اليومية", "sales", sales.render, "مبيعات الكاشير", "🛒", "sales"),
-    ("العمليات اليومية", "purchases", purchases.render, "المشتريات والموردون", "🧾", "purchases"),
-    ("العمليات اليومية", "inventory", inventory.render, "المخزن والأسعار والجرد", "📦", "inventory"),
-    ("العمليات اليومية", "warehouses", warehouses.render, "المخازن وأذون التحويل", "🏬", "warehouses"),
-    ("العمليات اليومية", "production", production.render, "التصنيع والوصفات", "🍳", "production"),
-    ("العمليات اليومية", "waste", waste.render, "الهدر والتالف", "🗑️", "waste"),
-    ("المالية", "treasury", treasury.render, "الخزينة والبنك", "💰", "treasury"),
-    ("المالية", "expenses", expenses.render, "المصروفات", "💸", "expenses"),
-    ("التحليل والتقارير", "reports", reports_center.render, "مركز التقارير", "🗂️", "reports"),
-    ("التحليل والتقارير", "menu", menu_engineering.render, "هندسة القائمة", "🎯", "menu"),
-    ("الإعداد", "clients", clients.render, "العملاء (المطاعم)", "🏪", "clients"),
+    ("العمليات اليومية", "لوحة التحكم", "📊", "dashboard", dashboard.render, None, "dashboard"),
+    ("العمليات اليومية", "مبيعات الكاشير", "🛒", "sales", sales.render, None, "sales"),
+    ("العمليات اليومية", "المشتريات والموردون", "🧾", "purchases", purchases.render, None, "purchases"),
+    ("العمليات اليومية", "المخزون والمخازن والهدر", "📦", "inventory", None, INVENTORY_PARTS, None),
+    ("العمليات اليومية", "التصنيع والوصفات", "🍳", "production", production.render, None, "production"),
+    ("المالية", "الخزينة والمصروفات", "💰", "treasury", None, FINANCE_PARTS, None),
+    ("التحليل والتقارير", "التقارير والتحليل", "🗂️", "reports", None, ANALYSIS_PARTS, None),
+    ("الإعداد", "العملاء (المطاعم)", "🏪", "clients", clients.render, None, "clients"),
 ]
 sections, module_of = {}, {}
-for section, key, fn, title, icon, path in CATALOG:
-    if perm(key)[0]:
-        sections.setdefault(i18n.t(section), []).append(st.Page(fn, title=i18n.t(title), icon=icon, url_path=path, default=(key == "dashboard")))
+for section, title, icon, path, fn, parts, key in CATALOG:
+    if parts is not None:
+        if not any(perm(p.module)[0] for p in parts):
+            continue
+        fn = _hub_page(path, title, parts)
+    elif not perm(key)[0]:
+        continue
+    else:
         module_of[path] = key
-if not module_of:
+    sections.setdefault(i18n.t(section), []).append(
+        st.Page(fn, title=i18n.t(title), icon=icon, url_path=path, default=(path == "dashboard")))
+if not sections:
     st.warning("لا توجد وحدات متاحة لحسابك. تواصل مع المدير العام.")
-sections[i18n.t("حسابي")] = [st.Page(notifications.render, title=i18n.t("الإشعارات وطلبات التعديل"), icon="🔔", url_path="inbox"),
-                             st.Page(account.render, title=i18n.t("حسابي"), icon="🔑", url_path="account", default=not module_of.get("dashboard"))]
-# صفحات المدير العام: لا تُضاف لغيره، ولكل منها حراسة داخلية
+ACCOUNT_PARTS = [Part("inbox", "🔔 الإشعارات وطلبات التعديل", notifications.render, None),
+                 Part("password", "🔑 كلمة المرور", account.render, None)]
+sections[i18n.t("حسابي")] = [st.Page(_hub_page("account", "حسابي والإشعارات", ACCOUNT_PARTS, f"المستخدم: {user['username']}"),
+                                     title=i18n.t("حسابي والإشعارات"), icon="🔔", url_path="account",
+                                     default="dashboard" not in module_of)]
+# لوحة المدير العام: لا تُضاف لغيره، ولكل قسم منها حراسة داخلية في طبقة الخدمات
 if auth.is_admin():
-    sections[i18n.t("المدير العام")] = [
-        st.Page(productivity.render, title=i18n.t("إنتاجية الموظفين والأمان"), icon="📈", url_path="productivity"),
-        st.Page(admin_controls.render, title=i18n.t("الضوابط المالية"), icon="⚖️", url_path="controls"),
-        st.Page(admin_users.render, title=i18n.t("المستخدمون والصلاحيات"), icon="🛡️", url_path="admin"),
-        st.Page(data_import.render, title=i18n.t("استيراد البيانات"), icon="📥", url_path="import")]
+    ADMIN_PARTS = [Part("users", "🛡️ المستخدمون والصلاحيات", admin_users.render, None),
+                   Part("controls", "⚖️ الضوابط المالية", admin_controls.render, None),
+                   Part("backup", "💾 النسخ الاحتياطي والاستعادة", backup_view.render, None),
+                   Part("import", "📥 استيراد البيانات", data_import.render, None),
+                   Part("productivity", "📈 الإنتاجية والأمان", productivity.render, None)]
+    sections[i18n.t("المدير العام")] = [st.Page(_hub_page("admin", "لوحة الإدارة", ADMIN_PARTS, "المدير العام فقط"),
+                                                title=i18n.t("لوحة الإدارة"), icon="🛡️", url_path="admin")]
 
 current = st.navigation(sections)
 mod = module_of.get(current.url_path)
@@ -119,3 +153,12 @@ try:
     current.run()
 except security.PermissionDenied as e:      # أي رفض غير ملتقط داخل الصفحة يظهر كرسالة واضحة
     st.error(str(e))
+except Exception:                           # st.stop/st.rerun ترث من BaseException فلا تُلتقط هنا
+    # لا تُعرض تفاصيل الخطأ (مسارات/استعلامات/بيانات) للمستخدم في الإنتاج: تُسجَّل في سجل الخادم برقم مرجعي
+    import logging
+    import secrets as _secrets
+    ref = _secrets.token_hex(4).upper()
+    logging.getLogger("sanad").exception("Unhandled error ref=%s user=%s page=%s", ref, user.get("username"), current.url_path)
+    st.error(f"حدث خطأ غير متوقع ولم تُحفظ العملية. أبلغ الدعم بالرقم المرجعي: {ref}")
+    if not config.IS_PROD:
+        raise

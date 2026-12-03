@@ -3,7 +3,7 @@ import pandas as pd
 
 from database.db import tx, query
 from utils.audit import log
-from utils.security import guard
+from utils.security import guard, require, _require_admin
 from utils import controls
 
 SOURCE_AR = {"manual": "قيد يدوي", "purchase_invoice": "فاتورة شراء", "supplier_payment": "دفعة مورد",
@@ -125,6 +125,7 @@ def transfer_between(cid, day, from_account, amount, note, user):
         raise ValueError("بيانات التحويل غير صحيحة.")
     to_account = "bank" if from_account == "cash" else "cash"
     with tx() as c:
+        controls.check_open(c, cid, day)
         bal = c.execute("""SELECT COALESCE(SUM(CASE direction WHEN 'in' THEN amount ELSE -amount END),0)
                            FROM treasury_transactions WHERE client_id=? AND COALESCE(account,'cash')=?""",
                         (cid, from_account)).fetchone()[0]
@@ -147,6 +148,8 @@ def delete_manual(tx_id, user, cid=None):
             raise ValueError("الحركة غير موجودة.")
         if cid is not None and row[2] != cid:
             raise ValueError("الحركة تتبع مطعمًا آخر.")
+        require(user, "treasury", row[2])                     # صلاحية على مطعم الحركة نفسه (حتى لو لم يُمرَّر cid)
+        controls.check_open(c, row[2], c.execute("SELECT tx_date FROM treasury_transactions WHERE id=?", (tx_id,)).fetchone()[0])
         if row[1] != "manual":
             raise ValueError("الحركات المرتبطة بمستند (مبيعات/مشتريات/مصروف/تحويل) تُلغى من مستندها الأصلي.")
         c.execute("DELETE FROM treasury_transactions WHERE id=?", (tx_id,))
@@ -155,6 +158,10 @@ def delete_manual(tx_id, user, cid=None):
 
 @guard("treasury")
 def set_opening(cid, amount, user, account="cash"):
+    """الرصيد الافتتاحي يغيّر كل الأرصدة التاريخية بأثر رجعي: للمدير العام فقط ويُسجَّل بالقيمة القديمة والجديدة."""
+    _require_admin(user)
+    if account not in ACCOUNT_AR:
+        raise ValueError("حساب غير صحيح.")
     col = "opening_balance" if account == "cash" else "bank_opening_balance"
     with tx() as c:
         old = c.execute(f"SELECT {col} FROM treasury_settings WHERE client_id=?", (cid,)).fetchone()

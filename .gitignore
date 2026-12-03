@@ -1,13 +1,44 @@
+# ===== أسرار وإعدادات محلية — لا تُرفع أبدًا =====
 .env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# ===== بيانات العملاء (قاعدة البيانات، النسخ الاحتياطية، صور الفواتير) =====
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
 backups/
 invoice_images/
+data/
+sanad_backup_*.zip
+*.bak
+
+# ===== ملفات أدوات محلية =====
+*.sqbpro
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ===== بايثون: الكاش والبيئات الافتراضية والاختبارات =====
 __pycache__/
-*.pyc
+*.py[cod]
 venv/
 .venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
 
-# ملفات تطبيق الويب (PWA) المولّدة تلقائيًا عند التشغيل
+# ===== ملفات تطبيق الويب (PWA) المولّدة تلقائيًا عند التشغيل =====
 static/sanad-pwa/

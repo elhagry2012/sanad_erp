@@ -4,6 +4,7 @@ import streamlit as st
 from database.db import query
 from utils.export_ui import export_buttons, Section, FMT_QTY, FMT_MONEY, FMT_COST
 from utils import theme, auth, services, treasury
+from views._doc_actions import void_or_request
 
 
 def render():
@@ -59,7 +60,7 @@ def render():
             export_buttons(sections=[Section("سجل المصروفات", _det, {"المبلغ": FMT_MONEY}, ["المبلغ"]), Section("الملخص حسب البند", _sum, {"المبلغ": FMT_MONEY}, ["المبلغ"])],
                            title="سجل المصروفات", filename="expenses", subtitle=f"{auth.client_name()} — من {f} إلى {t}", key="exp_exp")
             ed = st.data_editor(df.drop(columns="pay_method"), hide_index=True, use_container_width=True, key="ed_exp",
-                                disabled=["id", "doc_no", "category", "created_by", "الدفع"],
+                                disabled=["id", "doc_no", "category", "created_by", "الدفع"] + ([] if auth.is_admin() else ["exp_date", "amount"]),
                                 column_config={"id": None, "doc_no": "رقم المستند", "exp_date": "التاريخ", "category": "البند", "amount": "المبلغ",
                                                "note": "ملاحظة", "created_by": "سجّله"})
             if st.button("حفظ تعديلات المصروفات"):
@@ -71,9 +72,5 @@ def render():
             c1, c2 = st.columns([2, 1])
             enos = dict(zip(df["id"], df["doc_no"]))
             eid = c1.selectbox("حذف مصروف", df["id"], format_func=lambda i: enos.get(i) or f"#{i}")
-            if c2.button("حذف"):
-                try:
-                    services.delete_expense(int(eid), user, cid)
-                    st.rerun()
-                except ValueError as e:
-                    st.error(str(e))
+            with c2:
+                void_or_request("expense", eid, cid, user, services.delete_expense, "حذف", "exp_void")

@@ -28,7 +28,7 @@ SRC = ROOT / "pwa"
 LOGO = ROOT / "assets" / "logo.png"
 APP_STATIC = ROOT / "static"
 NAME, SHORT = "سند للأعمال", "سند"
-NAVY, WHITE = "#0A1F44", "#FFFFFF"
+NAVY, WHITE = "#121417", "#FFFFFF"          # NAVY: لون شريط النظام (فحمي الهوية)
 START, END = "<!-- sanad-pwa:start -->", "<!-- sanad-pwa:end -->"
 DESCRIPTION = "نظام سند للأعمال لإدارة المطاعم: المشتريات والمخزون بالدفعات والتصنيع والمبيعات والخزينة."
 
@@ -51,7 +51,7 @@ def _manifest(root_rel: str) -> dict:
     return {
         "id": root_rel, "name": NAME, "short_name": SHORT, "description": DESCRIPTION, "lang": "ar", "dir": "rtl",
         "start_url": root_rel, "scope": root_rel, "display": "standalone", "display_override": ["standalone", "minimal-ui"],
-        "orientation": "any", "background_color": WHITE, "theme_color": NAVY, "categories": ["business", "productivity", "finance"],
+        "orientation": "any", "background_color": NAVY, "theme_color": NAVY, "categories": ["business", "productivity", "finance"],
         "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
                   {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
                   {"src": "maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],

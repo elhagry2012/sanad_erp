@@ -389,7 +389,7 @@ def _invoice_form(cid, user):
         paid = t["net_due"] if full else p2.number_input("المبلغ المدفوع الآن", min_value=0.0, step=100.0, key=K("paid"))
         bal = treasury.balance(cid, method)["balance"]
         p2.caption(f"رصيد {treasury.ACCOUNT_AR[method]} الحالي: {bal:,.2f}")
-    up = st.file_uploader("صورة الفاتورة الورقية (اختياري)", type=["jpg", "jpeg", "png", "webp"], key=K("img"))
+    up = st.file_uploader("صورة الفاتورة الورقية (اختياري)", type=["jpg", "jpeg", "png", "webp"], key=K("img"), max_upload_size=10)
     if up:
         st.image(up, width=220)
 

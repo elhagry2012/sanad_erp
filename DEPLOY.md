@@ -30,6 +30,21 @@ Keep the container port private; expose only the proxy.
 - Invoice images are files in `SANAD_IMAGES_DIR` (not inside the .db). Back them up together.
 - If you outgrow one instance or need multi-region, migrate to PostgreSQL (the service layer isolates all SQL in `utils/`).
 
+## 5b. Backup & restore (admin only)
+- **💾 Backup now** in the sidebar (any page) downloads one ZIP to your laptop: `sanad.db` (consistent snapshot) +
+  `invoice_images/` + `manifest.json` (time, schema version, record counts, sha256). Nothing is written to temp files.
+- **Administration → 💾 Backup & Restore** restores from that ZIP (or a raw `.db`) or from a server-side automatic copy.
+  The file is checked in memory first (integrity_check, Sanad tables present, an active admin exists, not from a newer
+  version). Then: safety copy of the current data → replace in one transaction → schema upgrade if older → all sessions
+  revoked (everyone signs in again) → logged in the security log. Requires a tick + typing the word «استعادة».
+- Restoring replaces **all** restaurants and users in that database.
+
+## 5c. Streamlit Community Cloud
+- Works as-is (`streamlit run app.py`, `requirements.txt`). Put `SANAD_ADMIN_PASSWORD` and `SANAD_ENV = "production"`
+  in the app's **Secrets** (root-level keys become environment variables). Never commit `.streamlit/secrets.toml`.
+- **Its disk is not persistent**: a reboot/redeploy starts from an empty database. Take a backup ZIP before every
+  redeploy and restore it after, or run the Docker image on a host with a persistent volume (`/data`) for production.
+
 ## 6. Security checklist
 - [ ] HTTPS in front, port 8501 not public
 - [ ] `SANAD_ENV=production`, strong admin password changed at first login

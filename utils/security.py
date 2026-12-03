@@ -59,7 +59,7 @@ ROLE_PRESETS = {
     "general_manager": {"label": "مدير عام (غير Admin)", "all": True, "modules": {}},
 }
 # وحدات إدارية للمدير العام وحده: لا تُمنح لأي مستخدم آخر بأي صلاحية (ولا تشملها «كل الوحدات»)،
-# وأي منح قديم لها في user_permissions يُتجاهل. النسخ الاحتياطي وتنزيل القاعدة كذلك (backup_now / backup_snapshot).
+# وأي منح قديم لها في user_permissions يُتجاهل. النسخ الاحتياطي والتنزيل والاستعادة كذلك (backup_now / utils.backup).
 ADMIN_ONLY_MODULES = {"import"}
 SENSITIVE_MODULES = ADMIN_ONLY_MODULES                    # الاسم القديم (للتوافق)
 
@@ -540,34 +540,3 @@ def backup_now(by: str):
     with tx() as c:
         log(c, by, "create", "backup", None, f"نسخة احتياطية يدوية: {path.name if path else '—'}")
     return path
-
-
-def backup_snapshot(by: str) -> tuple[bytes, str]:
-    """لقطة متسقة من قاعدة البيانات للتنزيل (عبر SQLite backup API، لا ملف القاعدة الحي أثناء الكتابة).
-
-    للمدير العام فقط؛ أي محاولة من غيره تُرفض وتُسجَّل كمحاولة غير مصرح بها.
-    """
-    import sqlite3
-    import tempfile
-    from datetime import datetime
-    from database import db
-    _require_admin(by)
-    with tempfile.TemporaryDirectory() as d:
-        target = Path(d) / "snapshot.db"
-        src, dst = db.get_conn(), sqlite3.connect(target)
-        try:
-            src.backup(dst)
-        finally:
-            dst.close()
-            src.close()
-        data = target.read_bytes()
-    name = f"sanad_backup_{datetime.now():%Y%m%d_%H%M%S}.db"
-    with tx() as c:
-        log(c, by, "export", "backup", None, f"تجهيز نسخة قاعدة البيانات للتنزيل: {name} ({len(data) // 1024} KB)")
-    return data, name
-
-
-def log_backup_download(by: str, name: str) -> None:
-    _require_admin(by)
-    with tx() as c:
-        log(c, by, "export", "backup", None, f"تنزيل نسخة قاعدة البيانات: {name}")

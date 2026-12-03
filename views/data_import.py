@@ -91,7 +91,7 @@ def _panel(kind, cid, user, whs):
         mode_opt = a.radio("إذا كان العنصر موجودًا بالفعل", ["error", "skip"], key=f"mode_{kind}",
                            format_func={"error": "رفض الملف وإظهار الخطأ (موصى به)", "skip": "تخطي الموجود واستيراد الباقي"}.get)
         day = b.date_input("تاريخ الرصيد الافتتاحي", date.today(), key=f"day_{kind}") if kind in ("items", "products") else date.today()
-    up = st.file_uploader("ارفع الملف بعد تعبئته (Excel .xlsx أو CSV)", type=["xlsx", "csv"], key=f"up_{kind}")
+    up = st.file_uploader("ارفع الملف بعد تعبئته (Excel .xlsx أو CSV)", type=["xlsx", "csv"], key=f"up_{kind}", max_upload_size=10)
     if not up:
         return
     data = up.getvalue()
@@ -112,6 +112,9 @@ def _panel(kind, cid, user, whs):
     m[3].metric("أخطاء", rep.error_count)
     m[4].metric("تنبيهات", rep.warning_count)
 
+    with st.expander(f"🧭 مطابقة الأعمدة — الورقة «{rep.sheet or '—'}»، صف العناوين رقم {rep.header_row} "
+                     "(ترتيب الأعمدة لا يهم، والأعمدة غير المعروفة تُتجاهل)", expanded=False):
+        st.dataframe(pd.DataFrame(rep.columns_map), use_container_width=True, hide_index=True)
     if rep.error_count:
         st.error(f"❌ يوجد {rep.error_count} خطأ في الملف. **لم يُستورد أي شيء** (الاستيراد كامل أو لا شيء). صحّح الصفوف التالية وأعد رفع الملف:")
     elif rep.created == 0:

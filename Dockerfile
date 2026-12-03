@@ -3,7 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     SANAD_ENV=production \
     SANAD_DB_PATH=/data/sanad.db \
     SANAD_BACKUP_DIR=/data/backups \
-    SANAD_IMAGES_DIR=/data/invoice_images
+    SANAD_IMAGES_DIR=/data/invoice_images \
+    STREAMLIT_CLIENT_SHOW_ERROR_DETAILS=false
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

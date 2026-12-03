@@ -2,7 +2,6 @@
 import pandas as pd
 import streamlit as st
 
-from database import db
 from database.db import query
 from utils import theme, auth, security
 from utils.audit import ACTION_AR
@@ -19,7 +18,7 @@ def render():
     me = auth.username()
     theme.header("المستخدمون والصلاحيات", "المدير العام فقط: إدارة الحسابات والصلاحيات وكلمات المرور والجلسات")
     clients = query("SELECT id, name FROM clients ORDER BY name")
-    t1, t2, t3, t4, t5 = st.tabs(["الحسابات", "الصلاحيات والمطاعم", "كلمات المرور والجلسات", "سجل الأمان", "النسخ الاحتياطي"])
+    t1, t2, t3, t4 = st.tabs(["الحسابات", "الصلاحيات والمطاعم", "كلمات المرور والجلسات", "سجل الأمان"])
 
     # ================= الحسابات =================
     with t1:
@@ -147,7 +146,7 @@ def render():
     # ================= سجل الأمان =================
     with t4:
         ev = query("""SELECT ts, username, action, entity, details FROM audit_log WHERE action IN
-                      ('login','logout','login_failed','access_denied') OR entity IN ('user','permission')
+                      ('login','logout','login_failed','access_denied') OR entity IN ('user','permission','backup')
                       ORDER BY id DESC LIMIT 500""")
         ev["الحدث"] = ev["action"].map(ACTION_AR).fillna(ev["action"])
         kind = st.multiselect("نوع الحدث", sorted(ev["الحدث"].unique()))
@@ -155,26 +154,3 @@ def render():
             ev = ev[ev["الحدث"].isin(kind)]
         st.dataframe(ev[["ts", "username", "الحدث", "details"]].rename(columns={"ts": "الوقت", "username": "المستخدم", "details": "التفاصيل"}),
                      use_container_width=True, hide_index=True)
-
-    # ================= النسخ الاحتياطي =================
-    with t5:
-        st.write(f"تُحفظ نسخة تلقائية يوميًا داخل `{db.BACKUP_DIR}` (آخر {db.KEEP_BACKUPS} نسخة). صور الفواتير في `{db.IMAGES_DIR}` وتُنسخ منفصلة.")
-        st.caption("🔒 للمدير العام فقط. كل نسخة وكل تنزيل يُسجَّل في سجل الأمان. ملف القاعدة يحتوي كل البيانات المالية "
-                   "وبيانات الدخول المشفّرة، فاحفظه في مكان آمن.")
-        b1, b2 = st.columns(2)
-        if b1.button("إنشاء نسخة احتياطية الآن", use_container_width=True):
-            try:
-                path = security.backup_now(me)
-                st.success(f"تم الحفظ: {path.name}")
-            except security.PermissionDenied as e:
-                st.error(str(e))
-        if b2.button("تجهيز نسخة من قاعدة البيانات للتنزيل", use_container_width=True):
-            try:
-                st.session_state["_db_snapshot"] = security.backup_snapshot(me)
-            except security.PermissionDenied as e:
-                st.error(str(e))
-        snap = st.session_state.get("_db_snapshot")
-        if snap:
-            data, name = snap
-            st.download_button(f"⬇️ تنزيل {name}", data, file_name=name, mime="application/octet-stream", type="primary",
-                               on_click=security.log_backup_download, args=(me, name), use_container_width=True)

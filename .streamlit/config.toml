@@ -1,15 +1,22 @@
 [theme]
-primaryColor = "#0F9D75"
+# ألوان المكونات الأصلية (الجداول/مربعات الاختيار). الواجهة الفحمية الذهبية نفسها تُرسم من utils/theme.py لكل مستخدم،
+# والجداول في الوضع الداكن تُعكس ألوانها بمرشح CSS، لذلك تبقى القاعدة هنا فاتحة بنص فحمي.
+primaryColor = "#B8921F"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F5F1E6"
-textColor = "#0A1F44"
+secondaryBackgroundColor = "#F1ECE1"
+textColor = "#121417"
 font = "sans serif"
+baseRadius = "10px"
+showSidebarBorder = false
+dataframeHeaderBackgroundColor = "#F1ECE1"
+# لوحة ألوان الرسوم (Streamlit يطبّقها على Plotly وعلى الرسوم الأصلية): ذهبي أولًا ثم ألوان حالة واضحة على الفحمي
+chartCategoricalColors = ["#D4AF37", "#5AA9F6", "#3DD68C", "#F26B5E", "#A78BFA", "#38BDF8", "#F59E0B", "#94A3B8"]
 
 [server]
 headless = true
 enableXsrfProtection = true   # حماية CSRF لرفع الملفات
 enableCORS = true
-maxUploadSize = 10            # ميجابايت
+maxUploadSize = 200           # ميجابايت: الحد الأعلى لاستعادة النسخ الاحتياطية فقط؛ باقي الرفع محدود لكل حقل (max_upload_size=10)
 enableStaticServing = true    # يقدّم مجلد static/ عبر /app/static/ (ملفات تطبيق الويب PWA: الأيقونات والـ manifest)
 
 [browser]
