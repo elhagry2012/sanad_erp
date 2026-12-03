@@ -496,6 +496,82 @@ def _css(p: dict, rtl: bool, dark: bool) -> str:
     [data-testid="stTable"] table, [data-testid="stTable"] th, [data-testid="stTable"] td {{ color: {p['text']} !important; border-color: {p['border']} !important; }}
     [data-testid="stTable"] th {{ background: {p['surface2']} !important; color: {GOLD_LIGHT} !important; font-weight: 800; }}
     """
+    css += _contrast_css(p, rtl, dark, font)
+    return css
+
+
+# ألوان رسائل التنبيه: (لون الحالة، نص الوضع الداكن). النص في الداكن أبيض ناصع أو ذهبي فاتح؛ في الفاتح فحمي.
+ALERT_TONES = {"Warning": ("#F0C84B", "#FFF3C4"), "Info": ("#5AA9F6", "#FFFFFF"), "Success": ("#3DD68C", "#FFFFFF"),
+               "Error": ("#F26B5E", "#FFFFFF")}
+
+
+def _contrast_css(p: dict, rtl: bool, dark: bool, font: str) -> str:
+    """طبقة تباين عالٍ موحّدة (آخر ورقة الأنماط فتعلو على ما قبلها) للرسائل والحقول والنصوص، في الوضعين.
+
+    - الرسائل: Streamlit يلوّن st.warning/info/... بخلفية شفافة من ألوان الوضع الفاتح (أصفر 10%)، فتظهر كريمية باهتة
+      ونصها رمادي. هنا خلفية معتمة متدرجة من لون الحالة فوق سطح فحمي، ونص ناصع عريض، وحافة جانبية بلون الحالة.
+    - النصوص: حاوية Markdown في Streamlit تفرض خط "Source Sans" (رفيع مع العربية)؛ نفرض خط الهوية العريض.
+    - الحقول: خلفية وحدود واضحة، نص مدخل عريض، وplaceholder مقروء (تباين ≥ 7:1 في الداكن).
+    """
+    surface = p["surface2"] if dark else "#FFFFFF"
+    css = f"""
+    /* ===== high-contrast layer ===== */
+    [data-testid="stMarkdownContainer"], [data-testid="stMarkdownContainer"] :is(p, li, strong, b, em, a, td, th, h1, h2, h3, h4, h5, h6, small,
+        span:not([data-testid="stIconMaterial"]):not([class*="material"])), [data-testid="stCaptionContainer"] p,
+        [data-testid="stWidgetLabel"] p, [data-testid="stMetricLabel"] p {{ font-family: {font} !important; }}
+    [data-testid="stAlert"] [data-testid="stAlertContainer"] {{ border-radius: 14px !important; padding: .85rem 1.1rem !important;
+        box-shadow: 0 1px 0 {p['edge']} inset, 0 -1px 0 #000000{'80' if dark else '14'} inset, 0 6px 16px #000000{'66' if dark else '1A'}; }}
+    [data-testid="stAlert"] :is(p, li, span, strong, a) {{ font-weight: 700 !important; font-size: 1rem; line-height: 1.6; }}
+    """
+    for kind, (tone, text_dark) in ALERT_TONES.items():
+        txt = text_dark if dark else CHARCOAL
+        css += f"""
+    [data-testid="stAlert"] [data-testid="stAlertContainer"]:has([data-testid="stAlertContent{kind}"]) {{
+        background: linear-gradient(135deg, {tone}{'33' if dark else '29'} 0%, {tone}{'14' if dark else '0F'} 100%), {surface} !important;
+        border: 1px solid {tone}{'80' if dark else '99'} !important; border-inline-start: 5px solid {tone} !important; color: {txt} !important; }}
+    [data-testid="stAlertContent{kind}"], [data-testid="stAlertContent{kind}"] * {{ color: {txt} !important; -webkit-text-fill-color: {txt}; }}
+    [data-testid="stAlertContent{kind}"] :is(svg, [data-testid="stIconMaterial"], [data-testid="stIconEmoji"]) {{
+        color: {tone if dark else CHARCOAL} !important; -webkit-text-fill-color: {tone if dark else CHARCOAL}; }}"""
+    ph = "#CFCABF" if dark else "#4A505C"
+    field_bg = p["bg"] if dark else "#FFFFFF"
+    field_border = "#3A4252" if dark else "#BFB49A"
+    field_text = "#FFFFFF" if dark else CHARCOAL
+    css += f"""
+    {FIELD_SHELLS} {{ background: {field_bg} !important; border: 1px solid {field_border} !important; border-radius: 10px !important;
+        box-shadow: 0 2px 5px #000000{'8C' if dark else '14'} inset, 0 1px 0 {p['edge']} !important; }}
+    {_within('', FIELD_SHELLS, ' :is(input, textarea)')} {{ color: {field_text} !important; -webkit-text-fill-color: {field_text} !important;
+        font-weight: 700 !important; font-size: 1rem; caret-color: {GOLD}; }}
+    {_within('', FIELD_SHELLS, ' :is(span, div)')} {{ color: {field_text} !important; font-weight: 700; }}
+    {_within('', FIELD_SHELLS, ':focus-within')} {{ border-color: {GOLD} !important;
+        box-shadow: 0 0 0 3px {GOLD}55, 0 2px 5px #000000{'8C' if dark else '14'} inset !important; }}
+    input::placeholder, textarea::placeholder, [data-testid="stSelectboxVirtualDropdown"] [aria-disabled="true"] {{
+        color: {ph} !important; -webkit-text-fill-color: {ph} !important; opacity: 1 !important; font-weight: 600 !important; }}
+    {_within('', FIELD_SHELLS, ' :is(svg, button)')} {{ color: {GOLD_LIGHT if dark else CHARCOAL} !important; }}
+    [data-testid="stWidgetLabel"] p {{ color: {'#F7F3EA' if dark else CHARCOAL} !important; font-weight: 700 !important; }}
+    [data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] * {{ color: {'#C9C4B8' if dark else '#4A505C'} !important; font-weight: 600 !important; }}
+    [data-testid="stCaptionContainer"] {{ opacity: 1 !important; }}            /* Streamlit يبهت التوضيحات بشفافية 60% */
+    /* multiselect chips: visible gold-tinted pill with bright bold text (field rules above make inner spans transparent) */
+    [data-testid="stMultiSelect"] [data-testid="stMultiSelectTagsContainer"] [role="group"] {{
+        background: {GOLD}{'66' if dark else '40'} !important; border: 1px solid {GOLD} !important; border-radius: 8px !important;
+        padding: 1px 8px !important; box-shadow: 0 1px 0 {p['edge']} inset; }}
+    [data-testid="stMultiSelect"] [data-testid="stMultiSelectTagsContainer"] [role="group"] * {{
+        color: {field_text} !important; -webkit-text-fill-color: {field_text} !important; font-weight: 800 !important; }}
+    /* toasts: charcoal raised card with gold edge instead of Streamlit's white box */
+    [data-testid="stToast"] {{ background: linear-gradient(180deg, {p['raised'] if dark else '#FFFFFF'}, {p['surface2'] if dark else SAND}) !important;
+        border: 1px solid {GOLD}80 !important; border-inline-start: 5px solid {GOLD} !important; border-radius: 14px !important;
+        box-shadow: 0 1px 0 {p['edge']} inset, 0 14px 34px #000000{'99' if dark else '33'} !important; }}
+    [data-testid="stToast"] :is(p, span, div) {{ color: {field_text} !important; font-weight: 700 !important; }}
+    [data-testid="stToast"] button, [data-testid="stToast"] button * {{ color: {GOLD_LIGHT if dark else CHARCOAL} !important; opacity: 1; }}
+    /* «Press Enter to submit» hint: kept, but moved to the empty side of the field so it never covers the typed text */
+    [data-testid="InputInstructions"] {{ {'left: .6rem; right: auto;' if rtl else ''} color: {ph} !important; font-weight: 600; opacity: .9; }}
+    [data-testid="InputInstructions"] * {{ color: {ph} !important; }}
+    """
+    if not dark:   # الوضع الفاتح: القوائم المنسدلة والتقويم بخلفية بيضاء ونص فحمي واضح
+        css += f"""
+    .react-aria-Popover, [role="listbox"], [data-baseweb="popover"] ul, [data-baseweb="menu"] {{ background: #FFFFFF !important;
+        border: 1px solid {field_border} !important; box-shadow: 0 16px 40px #12141733 !important; }}
+    .react-aria-Popover *, [role="listbox"] *, [data-baseweb="popover"] li {{ color: {CHARCOAL} !important; font-weight: 600; }}
+    [role="option"]:hover, [role="option"][data-focused], [role="option"][aria-selected="true"] {{ background: {GOLD}2E !important; }}"""
     return css
 
 
