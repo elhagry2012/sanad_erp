@@ -171,11 +171,23 @@ def _sha(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+_INVISIBLE = re.compile("[​-‏‪-‮⁦-⁩﻿ ]")
+ADMIN_ALIASES = {"admin"}                       # اسم بديل للمدير العام في شاشة الدخول (إن لم يوجد مستخدم بهذا الاسم فعلًا)
+
+
+def normalize_username(username: str) -> str:
+    """اسم المستخدم كما يُخزَّن: بدون مسافات أو علامات اتجاه/أحرف خفية تضيفها لوحات مفاتيح الجوال، وبأحرف صغيرة."""
+    import unicodedata
+    return _INVISIBLE.sub("", unicodedata.normalize("NFKC", username or "")).strip().lower()
+
+
 def authenticate(username: str, password: str):
     """يرجع (بيانات المستخدم أو None، رسالة). لا ينشئ جلسة (انظر login)."""
-    uname = (username or "").strip().lower()
+    uname = normalize_username(username)
     now = datetime.now()
     with tx() as c:
+        if uname in ADMIN_ALIASES and not c.execute("SELECT 1 FROM users WHERE username=?", (uname,)).fetchone():
+            uname = ADMIN_USERNAME
         row = c.execute(
             "SELECT id,username,full_name,password_hash,role,is_active,failed_attempts,locked_until,"
             "COALESCE(must_change_password,0) FROM users WHERE username=?", (uname,)).fetchone()

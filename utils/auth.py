@@ -96,14 +96,16 @@ def login_screen() -> None:
         user = st.text_input("اسم المستخدم", autocomplete="username")
         pw = st.text_input("كلمة المرور", type="password", autocomplete="current-password")
         if st.form_submit_button("دخول", use_container_width=True):
-            uname = (user or "").strip().lower()
-            is_admin_name = uname == security.ADMIN_USERNAME
-            if pick == NO_CLIENT_LABEL and not is_admin_name:
-                st.error("اختر المطعم الذي ستعمل عليه.")
+            # التحقق من الحساب أولًا، ثم القرار حسب دوره الفعلي (لا حسب النص المكتوب): المدير العام يدخل بدون مطعم دائمًا،
+            # حتى لو لا توجد مطاعم بعد، ليضيف أول مطعم أو يستعيد نسخة احتياطية.
+            info, msg = security.authenticate(user, pw)
+            if not info:
+                st.error(msg)
             else:
-                info, msg = security.authenticate(user, pw)
-                if not info:
-                    st.error(msg)
+                admin_acct = info.get("role") == "admin" and info.get("username") == security.ADMIN_USERNAME
+                if pick == NO_CLIENT_LABEL and not admin_acct:
+                    st.error("لا توجد مطاعم مسجلة بعد؛ يدخل المدير العام أولًا ويضيف مطعمًا أو يستعيد نسخة احتياطية."
+                             if clients.empty else "اختر المطعم الذي ستعمل عليه من قائمة «المطعم» أعلاه.")
                 elif pick != NO_CLIENT_LABEL and not security.client_allowed(
                         info["username"], int(clients.loc[clients["name"] == pick, "id"].iloc[0])):
                     security.log_event(info["username"], "access_denied", "permission", f"محاولة دخول مطعم غير مصرح: {pick}")
@@ -114,7 +116,8 @@ def login_screen() -> None:
                     st.session_state["_login_client"] = ALL_LABEL if pick == NO_CLIENT_LABEL else pick
                     st.rerun()
     if clients.empty:
-        st.caption("لا توجد مطاعم مسجلة بعد. المدير العام يستطيع الدخول وإضافة أول مطعم.")
+        st.caption("لا توجد مطاعم مسجلة بعد. المدير العام يدخل باختيار «بدون مطعم» ثم يضيف أول مطعم من «العملاء» "
+                   "أو يستعيد نسخة احتياطية من «لوحة الإدارة ← النسخ الاحتياطي والاستعادة».")
 
 
 def forced_password_change() -> None:
